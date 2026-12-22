@@ -7,13 +7,21 @@
 **An open-source AI assistant for Windows that sees your screen.**<br>
 Change your mind halfway and it changes course.
 
-**[website](https://nikeshsundar.github.io/argus/)** &nbsp;·&nbsp; **[get argus](#get-argus)** &nbsp;·&nbsp; **[watch it work](#watch-it-work)** &nbsp;·&nbsp; **[every feature](https://nikeshsundar.github.io/argus/features.html)** &nbsp;·&nbsp; **[faq](https://nikeshsundar.github.io/argus/#faq)**
+**[website](https://nikeshsundar.github.io/argus/)** &nbsp;·&nbsp; **[watch the film](https://nikeshsundar.github.io/argus/#film)** &nbsp;·&nbsp; **[get argus](#get-argus)** &nbsp;·&nbsp; **[watch it work](#watch-it-work)** &nbsp;·&nbsp; **[every feature](https://nikeshsundar.github.io/argus/features.html)** &nbsp;·&nbsp; **[faq](https://nikeshsundar.github.io/argus/#faq)**
 
 ![Free](https://img.shields.io/badge/price-%240-e4231c?style=flat-square&labelColor=1c1c1e)
 ![Windows 10 and 11](https://img.shields.io/badge/windows-10%20%2F%2011-e4231c?style=flat-square&labelColor=1c1c1e)
 [![MIT license](https://img.shields.io/badge/license-MIT-e4231c?style=flat-square&labelColor=1c1c1e)](LICENSE)
 ![No telemetry](https://img.shields.io/badge/telemetry-zero-e4231c?style=flat-square&labelColor=1c1c1e)
 [![GitHub stars](https://img.shields.io/github/stars/nikeshsundar/argus?style=flat-square&labelColor=1c1c1e&color=e4231c)](https://github.com/nikeshsundar/argus)
+
+</div>
+
+<div align="center">
+
+<a href="https://nikeshsundar.github.io/argus/#film"><img src="docs/film.jpg" width="100%" alt="Watch the one-minute Argus film"></a>
+
+<sub>One minute, with sound. The bar, the pointer and the lesson cards are the app itself, filmed over a made-up desktop with the AI's part scripted.</sub>
 
 </div>
 

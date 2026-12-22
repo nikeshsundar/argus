@@ -273,6 +273,11 @@ kbd{
 @keyframes scroll{ from{ transform:translateX(0); } to{ transform:translateX(-50%); } }
 
 /* ============================= SECTIONS ============================= */
+.film{ padding:72px 0 0; scroll-margin-top:24px; }
+.film video{ display:block; width:100%; aspect-ratio:16/9; background:#000; border-radius:var(--r-lg); box-shadow:var(--sh-3); }
+.film p{ margin:16px auto 0; max-width:64ch; text-align:center; font-size:.86rem; color:var(--muted); }
+@media (max-width:640px){ .film{ padding-top:48px; } .film video{ border-radius:var(--r-md); } }
+
 .section{ padding:96px 0; }
 .section-head{ max-width:620px; margin-bottom:52px; display:flex; flex-direction:column; align-items:flex-start; gap:16px; }
 .section-head.center{ margin-left:auto; margin-right:auto; align-items:center; text-align:center; }
@@ -590,6 +595,7 @@ footer{ padding:70px 0 44px; }
         <p class="hero-sub">say it or type it. argus sees your screen, then does the clicking and typing for you, or circles the button so you can do it yourself. change your mind halfway and it changes course.</p>
         <div class="hero-actions">
           <a class="btn btn-red" href="#install">get argus &nbsp;—&nbsp; it's free</a>
+          <a class="btn" href="#film" data-film>watch the film</a>
           <a class="btn" href="https://github.com/nikeshsundar/argus" target="_blank" rel="noopener">read the source</a>
         </div>
         <p class="hero-fine">100% free · mit licensed · windows 10/11 · zero telemetry</p>
@@ -607,6 +613,17 @@ footer{ padding:70px 0 44px; }
         </div>
       </div>
 
+    </div>
+  </section>
+
+  <!-- ============================= THE FILM ============================= -->
+  <section class="film" id="film">
+    <div class="wrap">
+      <video id="film-video" controls playsinline preload="none" poster="./film.jpg" aria-label="The one-minute Argus film">
+        <source src="./film.mp4" type="video/mp4" />
+        <a href="./film.mp4">Download the film</a>
+      </video>
+      <p>one minute, with sound. the bar, the pointer and the lesson cards are the app itself, filmed over a made-up desktop with the ai's part scripted.</p>
     </div>
   </section>
 
@@ -1227,6 +1244,10 @@ flowchart LR
   /* ---------- generative eye ---------- */
   var canvas = document.getElementById('eye');
   var ctx = canvas.getContext('2d');
+  // The button that promises the film starts it, rather than only scrolling to it.
+  var film = document.getElementById('film-video');
+  document.querySelector('[data-film]').addEventListener('click', function(){ film.play().catch(function(){}); });
+
   var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   var pointer = { x: 0.5, y: 0.42 };
   var blink = 0; // 0 = open, 1 = fully closed
