@@ -6,19 +6,19 @@
 
 <meta property="og:type" content="website" />
 <meta property="og:url" content="https://nikeshsundar.github.io/argus/" />
-<meta property="og:title" content="Argus — a screen-aware AI assistant for Windows" />
-<meta property="og:description" content="Press a hotkey. Ask about anything on your screen, or hand it the keyboard. Open source, self-hosted, no telemetry." />
+<meta property="og:title" content="Argus — use your computer just by asking" />
+<meta property="og:description" content="Say it or type it. Argus sees your screen, does the clicking and typing for you, or circles the button so you can do it yourself. Free and open source." />
 <meta property="og:image" content="https://nikeshsundar.github.io/argus/icon.png" />
 <meta name="twitter:card" content="summary_large_image" />
-<meta name="twitter:title" content="Argus — a screen-aware AI assistant for Windows" />
-<meta name="twitter:description" content="Press a hotkey. Ask about anything on your screen, or hand it the keyboard. Open source, self-hosted, no telemetry." />
+<meta name="twitter:title" content="Argus — use your computer just by asking" />
+<meta name="twitter:description" content="Say it or type it. Argus sees your screen, does the clicking and typing for you, or circles the button so you can do it yourself. Free and open source." />
 <meta name="twitter:image" content="https://nikeshsundar.github.io/argus/icon.png" />
 <meta name="theme-color" content="#f2f2f3" media="(prefers-color-scheme: light)" />
 <meta name="theme-color" content="#0b0b0d" media="(prefers-color-scheme: dark)" />
 <link rel="icon" type="image/png" href="./icon.png" />
 
-<title>Argus</title>
-<meta name="description" content="An open-source, screen-aware AI assistant for Windows. Ask about anything on screen, or hand it the keyboard." />
+<title>Argus — use your computer just by asking</title>
+<meta name="description" content="An AI assistant for Windows. Say it or type it. Argus sees your screen, does the clicking and typing for you, or circles the button so you can do it yourself. Free and open source." />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -347,6 +347,22 @@ kbd{
   background:var(--gloss-red); box-shadow:inset 0 1px 1px #ffffff8c;
 }
 
+/* a pretend toolbar with Argus's ink over it */
+.toolbar{ display:flex; flex-wrap:wrap; gap:10px 26px; align-items:center; padding:26px 6px 46px; }
+.toolbar > span{
+  position:relative; font-size:.86rem; color:var(--muted); letter-spacing:-0.018em;
+  background:var(--paper-2); border:1px solid var(--edge-2); border-radius:var(--r-sm); padding:8px 14px;
+}
+.toolbar .hit{ color:var(--ink); }
+@media (max-width:560px){ .toolbar > span:last-child{ display:none; } }
+.toolbar svg{ position:absolute; left:-15%; top:-34%; width:130%; height:168%; overflow:visible; pointer-events:none; }
+.toolbar path{ fill:none; stroke:var(--red); stroke-width:3; stroke-linecap:round; vector-effect:non-scaling-stroke; }
+.toolbar .ink{
+  position:absolute; left:50%; top:calc(100% + 17px); transform:translateX(-50%);
+  background:var(--red-deep); color:#fff; font-size:.74rem; font-weight:500; white-space:nowrap;
+  border-radius:var(--r-pill); padding:3px 11px;
+}
+
 /* ============================= DIAGRAM ============================= */
 .plate{
   background:#fff; border:1px solid var(--edge); border-radius:var(--r-lg);
@@ -570,8 +586,8 @@ footer{ padding:70px 0 44px; }
       </div>
 
       <div class="hero-top">
-        <h1>it only opens its eye when <em class="red">you</em> ask</h1>
-        <p class="hero-sub">argus is a screen-aware ai assistant that lives in your windows tray. press a hotkey, ask it anything about what you are looking at, or hand it the keyboard and let it finish the task for you.</p>
+        <h1>use your computer just by <em class="red">asking</em></h1>
+        <p class="hero-sub">say it or type it. argus sees your screen, then does the clicking and typing for you, or circles the button so you can do it yourself. change your mind halfway and it changes course.</p>
         <div class="hero-actions">
           <a class="btn btn-red" href="#install">get argus &nbsp;—&nbsp; it's free</a>
           <a class="btn" href="https://github.com/nikeshsundar/argus" target="_blank" rel="noopener">read the source</a>
@@ -583,7 +599,7 @@ footer{ padding:70px 0 44px; }
         <div class="plate-eye">
           <div class="eye-stage">
             <canvas id="eye" width="1200" height="480" aria-hidden="true"></canvas>
-            <p class="eye-caption">nothing is captured until you press the key</p>
+            <p class="eye-caption">it only opens its eye when you ask</p>
           </div>
         </div>
         <div class="ticker-band">
@@ -616,7 +632,101 @@ footer{ padding:70px 0 44px; }
     <div class="wrap">
       <div class="section-head center">
         <span class="label">what it does</span>
-        <h2>two modes. one hotkey.</h2>
+        <h2>you ask. it does it, or shows you how.</h2>
+      </div>
+
+      <div class="spread">
+        <div class="spread-copy">
+          <span class="label">agent mode</span>
+          <h3>describe the task, watch it get done</h3>
+          <p>Argus looks at the screen, decides one action, performs it, then looks again — the same loop a person uses, not a blind script. A pulsing frame stays on screen the entire time, so it never operates silently.</p>
+          <ul>
+            <li>Launches real apps directly — no typing into Windows Search, no stray browser tabs</li>
+            <li>Presses the real button: Windows says where it is, so a slightly wrong guess still lands</li>
+            <li>One action at a time, re-checked against the screen after every step</li>
+            <li><kbd>Esc</kbd> stops it instantly, from anywhere, no matter what has focus</li>
+          </ul>
+        </div>
+        <div class="win live">
+          <div class="win-bar">
+            <span class="win-title"><span class="dot"></span> argus — agent active</span>
+            <span class="win-ctl"><span>&#8212;</span><span>&#9723;</span><span>&#10005;</span></span>
+          </div>
+          <div class="win-body">
+            <div class="row">
+              <span class="chip red">agent</span>
+              <span class="ask">open vs code and open github</span>
+            </div>
+            <div class="hr"></div>
+            <div class="steps-mono">
+              <div><b>1</b> &nbsp;launch_app("Visual Studio Code")</div>
+              <div><b>2</b> &nbsp;open_url("https://github.com")</div>
+              <div><b>3</b> &nbsp;<span class="ok">done — opened VS Code and GitHub</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="spread">
+        <div class="spread-copy">
+          <span class="label">change course</span>
+          <h3>change your mind while it is working</h3>
+          <p>Press the hotkey in the middle of a task and say what you want instead. Argus drops the step it was planning, looks at the screen again, and carries on with your new instruction.</p>
+          <ul>
+            <li>No stopping, no starting over</li>
+            <li>Touch your own mouse and it stands aside until you are done</li>
+            <li>It asks first when a step looks like sending, paying or deleting</li>
+          </ul>
+        </div>
+        <div class="win live">
+          <div class="win-bar">
+            <span class="win-title"><span class="dot"></span> argus — still working</span>
+            <span class="win-ctl"><span>&#8212;</span><span>&#9723;</span><span>&#10005;</span></span>
+          </div>
+          <div class="win-body">
+            <div class="row">
+              <span class="chip red">change</span>
+              <span class="ask">archive them, don't delete<span class="caret"></span></span>
+            </div>
+            <div class="hr"></div>
+            <div class="steps-mono">
+              <div><b>1</b> &nbsp;opened the inbox</div>
+              <div><b>2</b> &nbsp;selected the old newsletters</div>
+              <div><s>3 &nbsp;press Delete</s></div>
+              <div><b>3</b> &nbsp;<span class="ok">pressed Archive instead</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="spread">
+        <div class="spread-copy">
+          <span class="label">show me</span>
+          <h3>ask where it is, and argus circles it</h3>
+          <p>Rather do it yourself? Argus draws on your screen: a circle, an arrow, a number for each step. The marks sit on the real button whenever Windows can name it.</p>
+          <ul>
+            <li>Start with <code>teach me</code> and it points at each button, then waits while you click</li>
+            <li>It never touches your mouse or keyboard while it is showing you</li>
+          </ul>
+        </div>
+        <div class="win">
+          <div class="win-bar">
+            <span class="win-title"><span class="dot"></span> argus — talk</span>
+            <span class="win-ctl"><span>&#8212;</span><span>&#9723;</span><span>&#10005;</span></span>
+          </div>
+          <div class="win-body">
+            <div class="row">
+              <span class="chip">talk</span>
+              <span class="ask">where is the export button?</span>
+            </div>
+            <div class="hr"></div>
+            <div class="toolbar">
+              <span>File</span><span>Share</span>
+              <span class="hit">Export<svg viewBox="0 0 100 60" preserveAspectRatio="none" aria-hidden="true"><path d="M58 4C26 1 3 13 3 31c0 17 22 26 49 26 26 0 45-10 45-27C97 13 74 3 44 6" /></svg><span class="ink">click this</span></span>
+              <span>Help</span>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div class="spread">
@@ -626,8 +736,9 @@ footer{ padding:70px 0 44px; }
           <p>Argus captures the screen once, sends it with your question, and keeps the thread going. Follow-ups resolve against what was already discussed, so you never have to re-explain yourself.</p>
           <ul>
             <li>Understands screenshots, not just text — errors, dashboards, videos, code</li>
+            <li>Ask out loud and it answers out loud, with the free voices built into Windows</li>
+            <li><code>/bg</code> hands longer research to the background and notifies you when it is ready</li>
             <li>Every conversation is saved as a resumable thread</li>
-            <li>Works with a free Gemini API key</li>
           </ul>
         </div>
         <div class="win">
@@ -650,37 +761,6 @@ footer{ padding:70px 0 44px; }
                 <div class="q">how many subscribers?</div>
                 <div class="a">Just over 2.1M, based on the counter visible in the corner of the page.</div>
               </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="spread">
-        <div class="spread-copy">
-          <span class="label">agent mode</span>
-          <h3>say <code>agent</code>, describe the task, watch it get done</h3>
-          <p>Argus looks at the screen, decides one action, performs it, then looks again — the same loop a person uses, not a blind script. A pulsing frame stays on screen the entire time, so it never operates silently.</p>
-          <ul>
-            <li>Launches real apps directly — no typing into Windows Search, no stray browser tabs</li>
-            <li>One action at a time, re-checked against the screen after every step</li>
-            <li><kbd>Esc</kbd> stops it instantly, from anywhere, no matter what has focus</li>
-          </ul>
-        </div>
-        <div class="win live">
-          <div class="win-bar">
-            <span class="win-title"><span class="dot"></span> argus — agent active</span>
-            <span class="win-ctl"><span>&#8212;</span><span>&#9723;</span><span>&#10005;</span></span>
-          </div>
-          <div class="win-body">
-            <div class="row">
-              <span class="chip red">agent</span>
-              <span class="ask">open vs code and open github</span>
-            </div>
-            <div class="hr"></div>
-            <div class="steps-mono">
-              <div><b>1</b> &nbsp;launch_app("Visual Studio Code")</div>
-              <div><b>2</b> &nbsp;open_url("https://github.com")</div>
-              <div><b>3</b> &nbsp;<span class="ok">done — opened VS Code and GitHub</span></div>
             </div>
           </div>
         </div>
@@ -996,7 +1076,7 @@ flowchart LR
         </div>
         <div class="safety-cell">
           <div class="k">hard ceiling</div>
-          <p>Every task is capped at 14 actions, so a confused model can't grind on indefinitely.</p>
+          <p>Every task is capped at 50 actions, and it stops early if it catches itself going in circles.</p>
         </div>
         <div class="safety-cell">
           <div class="k">one step at a time</div>
@@ -1034,7 +1114,7 @@ flowchart LR
         </details>
         <details>
           <summary>what can it actually do?</summary>
-          <div class="ans">Explain anything on screen, walk you through a tool you have never used, and — in Agent Mode — launch apps, click, type and scroll to finish a task for you. Teach Mode records a workflow once so you can replay it later.</div>
+          <div class="ans">Explain anything on screen, circle the button you are looking for, and — in Agent Mode — launch apps, click, type and scroll to finish a task for you. Teach Mode points at each button and waits while you click it. A task that went well can be saved and replayed later.</div>
         </details>
         <details>
           <summary>what is the difference between talk and agent?</summary>
@@ -1042,7 +1122,11 @@ flowchart LR
         </details>
         <details>
           <summary>which apps does it work with?</summary>
-          <div class="ans">Anything you can see. Argus reads pixels, not APIs, so there is nothing to integrate — games, PDFs, remote desktops and video all work the same way.</div>
+          <div class="ans">Anything you can see. Argus reads pixels, not APIs, so there is nothing to integrate — games, PDFs, remote desktops and video all work the same way. Where Windows can also name a button, Argus uses that to aim at its exact centre.</div>
+        </details>
+        <details>
+          <summary>can i change my mind while it is working?</summary>
+          <div class="ans">Yes. Press the hotkey during a task, type the change and press <kbd>Enter</kbd>. Argus drops the step it was planning, looks at the screen again and carries on with the new instruction. <kbd>Esc</kbd> still stops everything.</div>
         </details>
         <details>
           <summary>do i need windows?</summary>
@@ -1069,7 +1153,7 @@ flowchart LR
     <div class="wrap">
       <div class="cta">
         <span class="label">it's early</span>
-        <h2>press a hotkey. ask about your screen.</h2>
+        <h2>use your computer just by asking.</h2>
         <p class="lede" style="text-align:center;">free, open source, and running in about ten minutes.</p>
         <div class="hero-actions">
           <a class="btn btn-red" href="#install">get argus</a>
@@ -1288,7 +1372,9 @@ flowchart LR
   var examples = [
     '"what does this error mean?"',
     '"agent, open vs code and open github"',
+    '"where is the export button?"',
     '"summarise this page"',
+    '"teach me how to change my display resolution"',
     '"agent, open notepad and write a grocery list"',
     '"how many subscribers does this channel have?"',
     '"agent, find the price of the cheapest flight tomorrow"'

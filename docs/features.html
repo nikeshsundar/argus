@@ -378,6 +378,7 @@ footer{ padding:64px 0 44px; border-top:1px solid var(--edge-2); }
           <li><a href="#agent">Agent Mode</a></li>
           <li><a href="#teach">Teach Mode</a></li>
           <li><a href="#voice">Voice</a></li>
+          <li><a href="#background">Background jobs</a></li>
           <li><a href="#memory">Screen Memory</a></li>
           <li><a href="#workflows">Saved Workflows</a></li>
           <li><a href="#models">Choosing a model</a></li>
@@ -461,6 +462,7 @@ footer{ padding:64px 0 44px; border-top:1px solid var(--edge-2); }
               <div class="v"><ul>
                 <li><b>Errors you cannot parse.</b> A stack trace, a Windows error code, a red squiggle in an IDE — without retyping any of it into a chat window</li>
                 <li><b>Dense screens.</b> A spreadsheet, a dashboard, a legal PDF: "which of these numbers is the one that changed?"</li>
+                <li><b>Finding things.</b> Ask <i>"where is the export button?"</i> and Argus circles it on your screen, or draws an arrow, with a number for each step</li>
                 <li><b>Another language.</b> An interface, a document, a menu — it reads what is rendered, so nothing has to be selectable</li>
                 <li><b>Follow-ups.</b> The screenshot stays attached to the conversation, so "and the one below it?" works without re-capturing</li>
               </ul></div>
@@ -512,9 +514,15 @@ footer{ padding:64px 0 44px; border-top:1px solid var(--edge-2); }
               </div>
             </div>
             <div class="row">
+              <div class="k">Change your mind</div>
+              <div class="v">
+                <p>Press the hotkey while it works, type the change — <i>"archive them, don't delete"</i> — and press <kbd>Enter</kbd>. The step it was planning is dropped, it looks at the screen again, and it carries on with what you just said.</p>
+              </div>
+            </div>
+            <div class="row">
               <div class="k">Where it stops</div>
               <div class="v"><ul>
-                <li>Fourteen actions per task. A confused agent cannot grind forever</li>
+                <li>Fifty actions per task. A confused agent cannot grind forever</li>
                 <li>It notices when it is <b>going in circles</b> — the same action twice earns a correction, three times ends the task honestly rather than burning the remaining steps</li>
                 <li>Two minutes of you working abandons the task, because the screen it planned against is gone by then</li>
                 <li>Follow-ups work: the last few tasks and how each turned out are carried into the next one, so <i>"open it in Edge instead"</i> means something</li>
@@ -566,9 +574,9 @@ footer{ padding:64px 0 44px; border-top:1px solid var(--edge-2); }
 
         <!-- ============================= VOICE ============================= -->
         <section class="feat" id="voice">
-          <span class="feat-tag">Input</span>
+          <span class="feat-tag">Talks</span>
           <h3>Voice</h3>
-          <p>Long instructions are miserable to type and effortless to speak, which is exactly what Agent Mode asks for. Click the mic, say it, click again.</p>
+          <p>Long instructions are miserable to type and effortless to speak, which is exactly what Agent Mode asks for. Click the mic, say it, click again. Ask out loud and the answer comes back out loud.</p>
 
           <div class="rows">
             <div class="row">
@@ -588,7 +596,34 @@ footer{ padding:64px 0 44px; border-top:1px solid var(--edge-2); }
                 <li><b>Never a wake word.</b> Nothing listens in the background — recording only ever starts from that click</li>
                 <li><kbd>Esc</kbd> discards a recording, and one stops itself after 60 seconds so a forgotten mic cannot stay open</li>
                 <li>Talk Mode sends straight away; Agent and Teach put the text in the box and wait for <kbd>Enter</kbd>, because speech misheard by one word should not move your mouse</li>
-                <li>Argus never speaks back. This is dictation, not a conversation</li>
+                <li>Type and it stays quiet. <code>/voice on</code> always speaks, <code>/voice off</code> never does, <code>/voice slow</code> and <code>/voice fast</code> change the speed</li>
+                <li>The voices are the free ones built into Windows. For Hindi, Tamil or another language, add its voice once under Windows Settings &rarr; Time &amp; language &rarr; Speech</li>
+              </ul></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================= BACKGROUND ============================= -->
+        <section class="feat" id="background">
+          <span class="feat-tag">Works behind you</span>
+          <h3>Background jobs</h3>
+          <p>Hand off a piece of research or writing and carry on. It searches the web, writes the answer, lists its sources, and never touches your mouse, keyboard or screen.</p>
+
+          <div class="rows">
+            <div class="row">
+              <div class="k">Try it with</div>
+              <div class="v">
+                <div class="term"><div class="term-body">
+                  <div class="term-line"><div class="term-cmd"><span class="prompt">&gt;</span> /bg compare the 3 best free video editors for Windows</div><button class="copy-btn" type="button">copy</button></div>
+                  <div class="term-line"><div class="term-cmd"><span class="prompt">&gt;</span> /jobs</div><button class="copy-btn" type="button">copy</button></div>
+                </div></div>
+              </div>
+            </div>
+            <div class="row">
+              <div class="k">Worth knowing</div>
+              <div class="v"><ul>
+                <li>A Windows notification tells you when it is ready</li>
+                <li>Up to three run at once, and each finished one is kept in <code>/history</code> so you can ask follow-up questions</li>
               </ul></div>
             </div>
           </div>
@@ -715,7 +750,7 @@ footer{ padding:64px 0 44px; border-top:1px solid var(--edge-2); }
                 <li><b>Gemini Flash</b> — free tier, 20 requests a day, no card. The default</li>
                 <li><b>Claude</b> Sonnet, Opus or Haiku — paid; reads cluttered screens and small text best</li>
                 <li><b>GPT-5</b> and GPT-5 mini — paid</li>
-                <li><b>Ollama</b> — free and offline, running on your own machine</li>
+                <li><b>Ollama</b> — listed, but not working yet. Planned for free, offline use</li>
               </ul></div>
             </div>
             <div class="row">
@@ -859,7 +894,7 @@ footer{ padding:64px 0 44px; border-top:1px solid var(--edge-2); }
             <tr><td>/tutorial</td><td>The guided tour of every mode — works with no API key</td></tr>
             <tr><td>/tutorial &lt;n&gt;</td><td>Jump to a page · <code>next</code> · <code>back</code> · <code>exit</code></td></tr>
             <tr><td>/help</td><td>List every command, inside the bar</td></tr>
-            <tr><td>/aimodel</td><td>The model menu — Gemini (free), Claude, GPT, local Ollama</td></tr>
+            <tr><td>/aimodel</td><td>The model menu — Gemini (free), Claude or GPT</td></tr>
             <tr><td>/aimodel &lt;n&gt;</td><td>Pick by row number, or by name: <code>/aimodel claude sonnet</code></td></tr>
             <tr><td>/model &lt;id&gt;</td><td>Set a raw model id, for anything the menu does not list</td></tr>
             <tr><td>/model agent &lt;id&gt;</td><td>Change the Agent and Teach model — the fast one</td></tr>
@@ -868,6 +903,9 @@ footer{ padding:64px 0 44px; border-top:1px solid var(--edge-2); }
             <tr><td>/keys &lt;k1&gt; &lt;k2&gt; …</td><td>Load several at once, in the order given</td></tr>
             <tr><td>/keys reset</td><td>Clear cooldowns and try every key again</td></tr>
             <tr><td>/keys clear</td><td>Remove every stored key</td></tr>
+            <tr><td>/voice</td><td>When Argus answers out loud: <code>auto</code>, <code>on</code> or <code>off</code>. Also <code>slow</code>, <code>normal</code>, <code>fast</code>, <code>test</code></td></tr>
+            <tr><td>/bg &lt;task&gt;</td><td>Research or write something in the background while you work</td></tr>
+            <tr><td>/jobs</td><td>Background jobs. <code>/jobs &lt;n&gt;</code> reads one, <code>/jobs stop</code> stops them, <code>/jobs clear</code> tidies up</td></tr>
             <tr><td>/memory on [minutes]</td><td>Start remembering the screen — 10 minutes by default, 60 max</td></tr>
             <tr><td>/memory</td><td>Whether it is recording, how much is held, how far back</td></tr>
             <tr><td>/recall &lt;question&gt;</td><td>Ask about something already gone</td></tr>
@@ -892,7 +930,7 @@ footer{ padding:64px 0 44px; border-top:1px solid var(--edge-2); }
         <table>
           <thead><tr><th>Keys and prefixes</th><th>What it does</th></tr></thead>
           <tbody>
-            <tr><td>Alt + `</td><td>Open the bar from anywhere. Press again to dismiss</td></tr>
+            <tr><td>Alt + `</td><td>Open the bar from anywhere, or dismiss it. During a task, change what it is doing</td></tr>
             <tr><td>Esc</td><td>Close the bar. During a task, stop the agent</td></tr>
             <tr><td>Enter</td><td>Send, or run the highlighted command</td></tr>
             <tr><td>&uarr; &darr;</td><td>Move through the command palette</td></tr>
