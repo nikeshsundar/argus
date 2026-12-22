@@ -42,8 +42,9 @@ export interface AgentSession {
    * the model is sure of without seeing an intermediate screen.
    * `lastResults` reports how each action of the previous batch went, in order.
    * A `done` action is only ever returned on its own.
+   * `steer` is something the user has just said to the running task.
    */
-  next(screenshot: Buffer, lastResults?: string[]): Promise<AgentAction[]>
+  next(screenshot: Buffer, lastResults?: string[], steer?: string): Promise<AgentAction[]>
 }
 
 /** Agent Mode: drive the machine, one action at a time. */

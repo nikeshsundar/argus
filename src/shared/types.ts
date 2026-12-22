@@ -33,6 +33,8 @@ export interface OpenedEvent {
   error?: string
   /** Replaces the default status line - used for first-run setup hints. */
   notice?: string
+  /** Opened over a running task, so what is typed joins that task. */
+  steering?: boolean
   memory?: MemoryIndicator
 }
 
@@ -104,8 +106,21 @@ export interface AgentCursorEvent {
   phase: 'move' | 'click' | 'scroll' | 'type'
 }
 
-/** Which face the overlay wears: driving the machine, or pointing at it. */
-export type OverlayKind = 'agent' | 'teach'
+/**
+ * Which face the overlay wears: driving the machine, pointing at it, or only
+ * holding a drawing - which has no frame, because nothing is in control.
+ */
+export type OverlayKind = 'agent' | 'teach' | 'draw'
+
+/** A mark ready to draw, in CSS pixels relative to the overlay's display. */
+export interface PlacedMark {
+  shape: import('./marks').MarkShape
+  x: number
+  y: number
+  width: number
+  height: number
+  note?: string
+}
 
 /**
  * Where to draw the ghost cursor, in CSS pixels relative to the overlay's

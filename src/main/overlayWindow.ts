@@ -7,6 +7,7 @@ import type {
   ApprovalDecision,
   ApprovalRequest,
   OverlayKind,
+  PlacedMark,
   TeachStepEvent,
   TodoItem
 } from '../shared/types'
@@ -58,6 +59,8 @@ function ensureOverlay(): BrowserWindow {
   win.webContents.once('did-finish-load', () => {
     overlayReady = true
     win?.webContents.send('argus:overlay-kind', overlayKind)
+    if (overlayKind === 'draw') win?.webContents.send('argus:marks', marksShown)
+    if (teachStepShown) win?.webContents.send('argus:teach-step', teachStepShown)
     if (overlayRequested && win && !win.isDestroyed()) win.showInactive()
   })
 
@@ -68,6 +71,18 @@ function ensureOverlay(): BrowserWindow {
   }
 
   return win
+}
+
+/**
+ * Shows the overlay above everything, without taking focus.
+ *
+ * Showing alone is not enough: "always on top" is a band shared with every
+ * other pinned window, and one pinned since would cover the drawing, the ghost
+ * or - worst - an approval card the run is waiting on.
+ */
+function bringForward(overlay: BrowserWindow): void {
+  overlay.showInactive()
+  overlay.moveTop()
 }
 
 /**
@@ -85,22 +100,78 @@ export function showOverlay(kind: OverlayKind = 'agent'): void {
   overlay.setBounds(display.bounds)
   if (overlayReady) {
     overlay.webContents.send('argus:overlay-kind', kind)
-    overlay.showInactive()
+    bringForward(overlay)
   }
 }
 
+/** What is drawn now, kept for an overlay that is still loading its page. */
+let marksShown: PlacedMark[] | null = null
+let marksTimer: ReturnType<typeof setTimeout> | null = null
+/** Long enough to read and act on; not so long it litters the next page. */
+const MARKS_MS = 30_000
+
+/**
+ * Draws over one display. `marks` are in that display's physical pixels.
+ *
+ * The display is named rather than taken from the pointer: an answer takes a
+ * moment, and by then the mouse may be on the other monitor.
+ */
+export function showMarks(marks: PlacedMark[], displayId: number): void {
+  const overlay = ensureOverlay()
+  const display = screen.getAllDisplays().find((one) => one.id === displayId) ?? screen.getPrimaryDisplay()
+  overlayKind = 'draw'
+  overlayRequested = true
+  origin = { x: display.bounds.x, y: display.bounds.y }
+  scaleFactor = display.scaleFactor
+  overlay.setBounds(display.bounds)
+  marksShown = marks.map((mark) => ({
+    ...mark,
+    x: mark.x / scaleFactor,
+    y: mark.y / scaleFactor,
+    width: mark.width / scaleFactor,
+    height: mark.height / scaleFactor
+  }))
+  if (overlayReady) {
+    overlay.webContents.send('argus:overlay-kind', overlayKind)
+    overlay.webContents.send('argus:marks', marksShown)
+    bringForward(overlay)
+  }
+  if (marksTimer) clearTimeout(marksTimer)
+  marksTimer = setTimeout(clearMarks, MARKS_MS)
+}
+
+/** Rubs the drawing out. Leaves an agent or a lesson alone. */
+export function clearMarks(): void {
+  if (marksTimer) clearTimeout(marksTimer)
+  marksTimer = null
+  marksShown = null
+  if (overlayKind !== 'draw') return
+  if (overlayReady && win && !win.isDestroyed()) win.webContents.send('argus:marks', null)
+  hideOverlay()
+}
+
+/**
+ * The step on screen now. The first lesson after Argus starts also creates the
+ * overlay, and a quick answer can beat its page to it - which used to lose the
+ * step and leave the learner waiting for a pointer that never came.
+ */
+let teachStepShown: TeachStepEvent | null = null
+
 /** Places the ghost cursor and its caption. `target` is in physical pixels. */
 export function updateTeachStep(step: TeachStep, target: { x: number; y: number }): void {
-  if (!win || win.isDestroyed()) return
-  win.webContents.send('argus:teach-step', {
+  teachStepShown = {
     step,
     x: target.x / scaleFactor - origin.x,
     y: target.y / scaleFactor - origin.y
-  } satisfies TeachStepEvent)
+  }
+  if (overlayReady && win && !win.isDestroyed()) {
+    win.webContents.send('argus:teach-step', teachStepShown)
+  }
 }
 
 /** Takes the ghost cursor off screen - before a capture, and when the lesson ends. */
 export function clearTeachStep(): void {
+  teachStepShown = null
   if (!win || win.isDestroyed()) return
   win.webContents.send('argus:teach-step', null)
 }
@@ -218,6 +289,11 @@ function settleApproval(decision: ApprovalDecision): void {
     win.setIgnoreMouseEvents(true, { forward: true })
   }
   pending.resolve(decision)
+}
+
+/** True while an approval card is waiting for an answer. */
+export function isApprovalPending(): boolean {
+  return pendingApproval !== null
 }
 
 /** True once the overlay can show an approval card. */

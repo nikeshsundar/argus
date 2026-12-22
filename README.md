@@ -71,12 +71,13 @@ Ask questions about what's on your screen with full conversation history.
 - Follow-up context preserved across messages
 - See Gemini analyze your screen in real-time
 - Chat history is persistent and resumable
+- **It draws the answer on your screen.** Ask *"where is…"* or *"which one do I press"* and Argus circles, boxes, underlines or points an arrow at the real control, numbered in the order to follow, with a word or two beside each. The marks sit on the button Windows reports, not on the model's guess, and rub out when you close the bar
 
 ### 🔑 Bring Your Own Model
 `/aimodel` lists what can answer, and you pick.
 
 - **Gemini is the default and it is free** — 20 requests a day, no card, no signup wall. Argus is usable the minute you clone it
-- Claude, GPT and local Ollama are one command away: `/aimodel claude sonnet`, `/aimodel 6`, `/aimodel ollama`
+- Claude and GPT are one command away: `/aimodel claude sonnet`, `/aimodel 6`. Local Ollama is on the menu but not written yet
 - **Paste a key and Argus files it by its own format** — `sk-ant-…`, `sk-…` and `AIza…` each route to the right provider, and Talk Mode switches with them. You never have to say which one it is
 - The menu marks which rows are **ready** and which **need a key** before you pick one, rather than letting you find out a request later
 - An ambiguous name is refused, not guessed. `/aimodel claude` is fine; `/aimodel flash` matches two models and says so — picking wrong is somebody's money
@@ -91,9 +92,11 @@ Hand over the wheel and it does the task itself.
 - **Follow-ups work.** *"open gmail and summarise my unread mail"* → *"open it in Edge instead"* continues the same job, rather than
   opening Edge and calling it done. The last few tasks and how each turned out are carried into the next one, for 15 minutes or until `/new`
 - **A question gets an answer, not a travelogue.** If the task was to read, check or find something, what comes back is the thing you asked for — not "I opened Gmail"
+- **Change your mind halfway.** Press the hotkey while it works and the bar opens in **Change** mode with the task paused. Type or say *"make it Tuesday instead"* and it carries on from where it is. Anything it had already decided but not yet done is dropped, not carried out
+- **It clicks the real button.** The model says which control it means; Argus asks Windows where that control actually is and clicks its centre. A slightly wrong guess at the coordinates still lands. Where Windows can't name the control, it uses the model's position as before
 - **Take the mouse back whenever you want.** Click, type or scroll and the agent stands down between steps and hands control over; go quiet for three seconds and it picks up where it left off. The frame goes amber -> grey so you always know who is driving
 - **It notices when it is going in circles.** Repeating an action that reports success but changes nothing is the one failure a screenshot cannot show it, so repetition is counted and named. Twice gets a blunt correction, three times ends the task honestly instead of burning the remaining steps
-- Safety limits: 14 actions max, <kbd>Esc</kbd> stops it mid-movement, amber frame while it has control
+- Safety limits: 50 steps max, <kbd>Esc</kbd> stops it mid-movement, amber frame while it has control
 
 **Examples:**
 - *"open notepad and write a grocery list"*
@@ -108,7 +111,18 @@ Click the mic and say it, then click again. Long instructions are miserable to t
 - Fillers, false starts and misheard brand names are cleaned up as part of transcribing — you get what you meant, not a literal transcript
 - **Click to record, click to stop.** Never a wake word — nothing listens in the background. The bar turns red and the mic pulses while it's live, <kbd>Esc</kbd> discards a recording, and one stops itself after 60 seconds so a forgotten mic can't stay open
 - Talk Mode sends straight away. Agent and Teach put the text in the box and wait for <kbd>Enter</kbd> — speech misheard by one word shouldn't move your mouse
-- Argus never speaks back. Dictation, not a conversation
+- **Ask out loud and it answers out loud**, sentence by sentence while the answer is still arriving. Type and it stays quiet. `/voice on` always speaks, `/voice off` never does, `/voice fast` and `/voice slow` change the speed. Teach Mode steps are read aloud too
+- The voices are the ones built into Windows: free, offline, nothing sent anywhere. Answers come in the language you asked in. To hear Hindi, Tamil or another language, add its voice once under Windows Settings → Time & language → Speech; Argus tells you if one is missing
+
+### 🧵 Background Agents
+Hand off a piece of research or writing and carry on working.
+
+> `/bg compare the 3 best free video editors for Windows`
+
+- **Never touches your mouse, keyboard or screen**, so it can run while you work. It searches the web, writes the answer and lists its sources
+- A Windows notification tells you when it is ready. `/jobs` lists them, `/jobs 2` reads one, `/jobs stop` stops them
+- Up to three at once. Each finished one is kept in `/history`, so you can ask follow-up questions
+- *"… in the background"* at the end of an ordinary request does the same thing
 
 ### 🧠 Screen Memory
 Ask about something that is **already gone**.
@@ -154,7 +168,7 @@ Then just type **`new repo`** in Agent Mode. Same pointer, same overlay, same <k
 - `/workflows <name>` shows the exact steps before you run anything
 
 ### 🎓 Teach Mode
-The one that doesn't exist anywhere else. Ask to be *taught* and it refuses to do it for you.
+Ask to be *taught* and it refuses to do it for you.
 
 A **blue ghost cursor** appears over the real control, captioned with what the step does and why — then it waits. You click. It looks at the new screen and points at the next thing.
 
@@ -244,6 +258,8 @@ One thing to be clear about, because "privacy-first" can be read too generously:
 - **Read your provider's data terms.** Google's **free** Gemini tier, in particular, has allowed submitted content to be used to improve their products and to be reviewed by humans. If you are looking at something sensitive, use a paid key (whose terms usually forbid that) or a local model.
 - Argus never sends anything you did not trigger. Recording alone (Screen Memory) stays local until you run `/recall`.
 
+**Button names stay on your PC.** To click and draw accurately, Argus asks Windows for the names and positions of the controls in the window in front, through the same interface screen readers use. That list is held in memory, used to aim, and dropped. The list is never sent to the model, logged or saved. The one name that is kept is the button a saved workflow was for, so that a replay can find it again.
+
 ### The one exception: Screen Memory
 
 [Screen Memory](#-screen-memory) is the only feature that looks at your screen without you pressing anything, and it exists because a question about something you already closed can't be answered any other way. It is off until you turn it on, and while it is on:
@@ -273,7 +289,7 @@ Agent Mode operates your real mouse and keyboard, so the guardrails are in the c
 Being straight about the limits matters more than sounding safe:
 
 1. **A cloud model can be misled by what's on your screen.** The agent is told to treat page and email text as data, and the committing-step approval is your backstop — but a page crafted to look like a normal instruction could still get the agent to do something you didn't intend *inside* what's allowed (for example, open a normal-looking web link that carries information in its address). For anything sensitive, run with `/safety strict`, set `/limits sites`, and watch the run.
-2. **The "ask before risky" rule leans on the step being recognisable.** A send or delete the model labels plainly is caught; one it mislabels as something harmless may not be. `/safety strict` closes this by asking before everything.
+2. **The "ask before risky" rule leans on the step being recognisable.** A send or delete the model labels plainly is caught. One it mislabels as harmless is caught too when Windows can name the button: Argus reads the name of what is under the pointer and asks before pressing *Send*, *Pay* or *Delete*, whatever the model called it. A button with no readable name, or one in a language other than English, can still slip through. `/safety strict` closes this by asking before everything.
 
 If either of these matters for your use, the honest answer is **strict mode plus limits**, or a local model — not blind trust.
 
@@ -415,6 +431,7 @@ The chip on the left shows what pressing <kbd>Enter</kbd> will do, and updates a
 ### While Agent or Teach Mode is running
 | Key | Action |
 | --- | --- |
+| <kbd>Alt</kbd>+<kbd>`</kbd> | *(Agent Mode)* pause and say what to change. Close the bar without typing and it carries on |
 | <kbd>Esc</kbd> | Stop immediately — interrupts a pointer glide mid-movement |
 | <kbd>Space</kbd> | *(Teach Mode)* mark the step done and move on |
 
@@ -442,6 +459,9 @@ Type these into the bar to configure or control Argus:
 | `/workflows delete <name>` | Remove one |
 | `/workflows clear` | Remove them all |
 | `/run <name>` | Replay a workflow — no model call. Typing the bare name in Agent Mode does the same |
+| `/bg <task>` | Research or write something in the background while you work |
+| `/jobs` | Background jobs, running and finished. `/jobs <n>` reads one, `/jobs stop [n]` stops, `/jobs clear` tidies up |
+| `/voice` | When Argus answers out loud: `auto` (default), `on`, `off`. Also `slow`, `normal`, `fast`, `test` |
 | `/memory on [minutes]` | Start remembering the screen (default 10 min, max 60) |
 | `/memory` | Whether it's recording, how much is held, how far back |
 | `/recall <question>` | Ask about something already gone |
@@ -526,13 +546,17 @@ A hook can *see* a keystroke but cannot *block* it from reaching other apps. Tha
 - [x] Model picker — Gemini free by default, Claude and OpenAI one command away
 - [x] The agent yields — touch the mouse and it stands aside, resumes when you stop
 - [x] Agent Mode roughly twice as fast — JPEG captures, a fixed double-request bug, tighter pacing
+- [x] On-screen annotations — circles, boxes, arrows and underlines on the real controls
+- [x] Spoken answers, using the voices built into Windows
+- [x] Change a running task by typing or talking to it
+- [x] Exact clicking through Windows UI Automation, with a safety check on the button's real name
+- [x] Background agents for research and writing
 - [x] Address bar autocomplete no longer hijacks navigation, and loops are caught instead of run to the step limit
 
 ### 🚧 In Progress & Planned
 - [ ] Ollama vision provider (it is on the menu; the implementation is not written yet)
 - [ ] Local transcription (Whisper) — voice off the daily quota entirely
 - [ ] Plan preview & undo for Agent Mode
-- [ ] On-screen annotations (arrows, highlights, boxes)
 - [ ] Replayable lessons — save a Teach Mode walkthrough and share it
 - [ ] Settings UI (currently all in-bar commands)
 - [x] Encrypt stored API keys with Electron `safeStorage`
@@ -579,7 +603,7 @@ Agent Mode gives an AI real control of your mouse and keyboard. Here's how we ke
 | **Visual Indicator** | Pulsing amber frame covers the screen during agent execution — it never operates silently |
 | **You can always take over** | Clicking, typing or scrolling stands the agent down between steps. It resumes after three seconds of quiet, and abandons the task after two minutes — the screen it planned against is gone by then, and resuming into a different one would click whatever now occupies those coordinates |
 | **Instant Kill** | Press <kbd>Esc</kbd> from anywhere to stop immediately, even if Argus isn't focused |
-| **Action Cap** | Maximum 14 actions per task—prevents infinite loops or runaway behavior |
+| **Action Cap** | Maximum 50 steps per task—prevents infinite loops or runaway behavior |
 | **Single-Step Execution** | One action at a time with screen re-capture between steps; nothing is decided in advance |
 | **Visible Travel** | The pointer glides to its target rather than teleporting, so you can see where a click is going before it lands |
 
@@ -587,7 +611,7 @@ Agent Mode gives an AI real control of your mouse and keyboard. Here's how we ke
 
 ### Replaying a workflow is blind — deliberately
 
-A live agent looks at the screen before every action. A replay does not: skipping the screenshot and the model call is precisely what makes it free and quick. It clicks the coordinates that worked last time.
+A live agent looks at the screen before every action. A replay does not: skipping the screenshot and the model call is precisely what makes it free and quick. It clicks the coordinates that worked last time, unless Windows can still name the button that step was for, in which case it finds the button again and follows it if the window has moved.
 
 So it gets the same overlay, the same <kbd>Esc</kbd>, and three limits a live run doesn't need:
 

@@ -17,6 +17,11 @@ files:
   - resources/icon.png
   - package.json
 
+# Run by PowerShell, which cannot read inside the asar.
+extraResources:
+  - from: resources/controls.ps1
+    to: controls.ps1
+
 # The keyboard hook is a native binary and can't be loaded from inside the asar.
 asarUnpack:
   - '**/*.node'

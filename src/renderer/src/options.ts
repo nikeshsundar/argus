@@ -36,6 +36,26 @@ export const OPTIONS: Option[] = [
     immediate: true
   },
   {
+    id: 'bg',
+    label: 'Do it in the background',
+    hint: '/bg <task> · never takes the mouse',
+    insert: '/bg '
+  },
+  {
+    id: 'jobs',
+    label: 'Background jobs',
+    hint: '/jobs',
+    insert: '/jobs',
+    immediate: true
+  },
+  {
+    id: 'voice',
+    label: 'Answer out loud',
+    hint: '/voice auto · on · off · slow · fast',
+    insert: '/voice',
+    immediate: true
+  },
+  {
     id: 'aimodel',
     label: 'Pick the AI model',
     hint: '/aimodel  gemini free · claude · gpt',

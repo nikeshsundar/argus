@@ -1,9 +1,12 @@
 import { describeAction, type AgentAction } from '../shared/agent'
 import type { AgentRunRecord } from '../shared/agentHistory'
+import { aimAction, lookTwice } from '../shared/controls'
 import { isStuck, loopAdvice, stuckSummary } from '../shared/loop'
+import { steerForModel } from '../shared/steer'
 import type { PreparedBlock } from '../shared/sop'
 import type { AgentStepEvent } from '../shared/types'
 import { loadAppIndex } from './appIndex'
+import { readControls, warmControlReader } from './controlReader'
 import { watchEscape } from './hotkey'
 import { executeAction } from './inputSim'
 import { gateAction } from './approval'
@@ -29,6 +32,7 @@ import {
 import { planTodos } from './providers/geminiPlan'
 import { createAgentProvider } from './providers'
 import { captureActiveDisplay } from './screenshot'
+import { steering } from './steering'
 import { asAgent, watchUser } from './userPresence'
 import { createYielding } from './yield'
 import { presentGhost } from './cursor'
@@ -51,6 +55,10 @@ const MAX_STEPS = 50
  * bought nothing but a slower agent - a dozen steps of it is six seconds.
  */
 const SETTLE_MS = 60
+
+/** Told to the model for a step that was overtaken by the user speaking up. */
+const INTERRUPTED =
+  'NOT RUN - the user interrupted with a new instruction before this step. Read it below, then decide again.'
 
 export interface AgentRunOptions {
   task: string
@@ -123,6 +131,8 @@ export async function runAgentTask({
 
   showOverlay()
   void presentGhost()
+  // Ready by the time the first click needs it.
+  warmControlReader()
 
   // The run's to-do list, and how far through it the agent is. The banner
   // shows this instead of "step 7/50" - fifty is a safety ceiling, not the
@@ -175,7 +185,7 @@ export async function runAgentTask({
     blocks
   )
   const performed: AgentAction[] = []
-  /** Corrections the user made from approval cards, shown on later cards. */
+  /** What the user has said since it started: from approval cards, or mid-run. */
   const changes: string[] = []
   const describedTask = (): string =>
     changes.length ? `${task} — then: ${changes.join('; ')}` : task
@@ -190,6 +200,7 @@ export async function runAgentTask({
   // agent down between steps; going quiet picks it back up.
   const unwatchUser = watchUser()
   const yielding = createYielding(control.signal)
+  const endSteering = steering.begin()
 
   try {
     let lastResults: string[] = []
@@ -202,20 +213,42 @@ export async function runAgentTask({
       // Before the screenshot, not after: capturing while someone is still
       // typing hands the model a screen that no longer exists by the time it
       // decides what to do with it.
-      const clear = await yielding.wait()
-      if (!clear.ok) return { ok: false, summary: clear.reason, actions: performed }
-      if (stoppedByUser || signal.aborted) {
-        return { ok: false, summary: `Stopped after ${step - 1} steps.`, actions: performed }
+      // The bar can open over a paused run, so both have to be clear at once.
+      do {
+        await steering.settled(control.signal)
+        const clear = await yielding.wait()
+        if (!clear.ok) return { ok: false, summary: clear.reason, actions: performed }
+        if (stoppedByUser || signal.aborted) {
+          return { ok: false, summary: `Stopped after ${step - 1} steps.`, actions: performed }
+        }
+      } while (steering.isOpen())
+
+      const notes = steering.take()
+      if (notes.length > 0) {
+        changes.push(...notes)
+        emit(`Changing course: ${notes.join('; ')}`)
       }
 
       // The overlay would otherwise sit in the screenshot and cover the very
       // UI the model needs to read.
       hideOverlay()
+      const readingControls = readControls()
       const capture = await captureActiveDisplay()
       showOverlay()
 
-      const batch = await session.next(capture.model.png, lastResults)
+      const batch = await session.next(
+        capture.model.png,
+        lastResults,
+        notes.length > 0 ? steerForModel(notes) : undefined
+      )
       lastResults = []
+
+      // Decided before the user spoke, so none of it runs - a finish included.
+      if (steering.interrupted()) {
+        lastResults = batch.map(() => INTERRUPTED)
+        continue
+      }
+      const controls = await readingControls(capture)
 
       // The provider only ever returns task_done on its own, so a finish is
       // always a verdict on a screen the model has actually looked at.
@@ -224,7 +257,12 @@ export async function runAgentTask({
         // Not taken on the agent's word. An independent check looks at the
         // same screen the agent just did and asks whether it proves the claim.
         noteOverlay('Double-checking the result…')
-        const verdict = await checkFinish(task, finish.summary, finish.evidence, capture.model.png, control.signal)
+        const verdict = await checkFinish(describedTask(), finish.summary, finish.evidence, capture.model.png, control.signal)
+        // Spoken up during the check. "Done" was an answer to the old task.
+        if (steering.interrupted()) {
+          lastResults = [INTERRUPTED]
+          continue
+        }
         if (verdict && !verdict.complete) {
           rejections++
           if (rejections <= MAX_REJECTIONS) {
@@ -260,10 +298,25 @@ Not confirmed: ${verdict.problem}. Please check the screen.`,
         }
       }
 
-      for (const [index, action] of batch.entries()) {
+      for (const [index, chosen] of batch.entries()) {
         if (stoppedByUser || signal.aborted) {
           return { ok: false, summary: `Stopped after ${step - 1} steps.`, actions: performed }
         }
+        if (steering.interrupted()) {
+          lastResults.push(INTERRUPTED)
+          break
+        }
+
+        // Onto the real control, before anything is checked or approved: what
+        // gets asked about has to be the click that is going to happen.
+        const size = { width: capture.info.width, height: capture.info.height }
+        const action =
+          chosen.type === 'click' || chosen.type === 'typeInto'
+            ? ((await lookTwice(controls, () => readControls()(capture), (list) => {
+                const aimed = aimAction(chosen, list, size)
+                return aimed === chosen ? null : aimed
+              })) ?? chosen)
+            : chosen
 
         // The agent says which to-do this action is for; anything before it
         // is done. Only ever forward - revisiting an item is tidying up.
@@ -357,6 +410,13 @@ Not confirmed: ${verdict.problem}. Please check the screen.`,
           return { ok: false, summary: `Stopped after ${step - 1} steps.`, actions: performed }
         }
 
+        // Last look before anything moves. Nothing is awaited between here and
+        // the action, so the bar cannot open - and take the keyboard - in between.
+        if (steering.interrupted()) {
+          lastResults.push(INTERRUPTED)
+          break
+        }
+
         attempted.push(action)
         let result = await asAgent(() => perform(action, capture, control.signal))
 
@@ -396,6 +456,7 @@ Not confirmed: ${verdict.problem}. Please check the screen.`,
       actions: performed
     }
   } finally {
+    endSteering()
     unwatch()
     unwatchUser()
     signal.removeEventListener('abort', abort)

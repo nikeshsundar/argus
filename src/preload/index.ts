@@ -7,6 +7,7 @@ import type {
   Mode,
   OverlayKind,
   OpenedEvent,
+  PlacedMark,
   SubmitResult,
   TeachStepEvent,
   ThreadSummary,
@@ -20,8 +21,27 @@ const api = {
    * `mode` is set only when the user picked one with the chip, which then wins
    * over whatever the wording would have implied.
    */
-  submit: (text: string, mode?: Mode): Promise<SubmitResult> =>
-    ipcRenderer.invoke('argus:submit', text, mode),
+  submit: (text: string, mode?: Mode, aloud = false): Promise<SubmitResult> =>
+    ipcRenderer.invoke('argus:submit', text, mode, aloud),
+
+  /** Adds an instruction to the task that is running. False if it has ended. */
+  steer: (text: string): Promise<boolean> => ipcRenderer.invoke('argus:steer', text),
+
+  /** Fires with a sentence to say, or null to stop talking. */
+  onSpeak: (callback: (text: string | null, rate: number) => void): (() => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, text: string | null, rate: number): void =>
+      callback(text, rate)
+    ipcRenderer.on('argus:speak', listener)
+    return () => ipcRenderer.off('argus:speak', listener)
+  },
+
+  /** Fires with marks to draw over the screen, or null to rub them out. */
+  onMarks: (callback: (marks: PlacedMark[] | null) => void): (() => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, marks: PlacedMark[] | null): void =>
+      callback(marks)
+    ipcRenderer.on('argus:marks', listener)
+    return () => ipcRenderer.off('argus:marks', listener)
+  },
 
   /** Sends recorded speech for transcription and resolves with the text. */
   transcribe: (wav: ArrayBuffer): Promise<string> => ipcRenderer.invoke('argus:transcribe', wav),

@@ -11,7 +11,9 @@ import {
   parseTutorialCommand,
   tutorialFooter
 } from '../../shared/tutorial'
+import { parseJobCommand } from '../../shared/jobs'
 import { filterOptions, type Option } from './options'
+import { speak, stopSpeaking } from './speaker'
 
 const input = document.querySelector<HTMLInputElement>('#input')!
 const chip = document.querySelector<HTMLButtonElement>('#chip')!
@@ -64,6 +66,14 @@ let listenToken = 0
 /** Fires the automatic stop, so a forgotten recording cannot run forever. */
 let autoStop = 0
 
+/**
+ * True while the bar is open over a running task. What is typed then joins
+ * that task instead of starting something new.
+ */
+let steering = false
+/** Set when the text in the box came from the microphone. */
+let spoken = false
+
 /** Longest a single recording may run before it stops itself. */
 const MAX_RECORDING_MS = 60_000
 
@@ -80,6 +90,22 @@ function currentMode(): Mode {
 }
 
 function syncChip(): void {
+  bar.dataset['steering'] = String(steering)
+  if (steering) {
+    chip.dataset['mode'] = 'steer'
+    chip.textContent = 'Change'
+    input.placeholder = 'e.g. make it Tuesday instead'
+    return
+  }
+
+  // Said before Enter is pressed, like every other mode: this one will not
+  // take the mouse.
+  if (parseJobCommand(input.value).kind === 'start') {
+    chip.dataset['mode'] = 'background'
+    chip.textContent = 'Background'
+    return
+  }
+
   const mode = currentMode()
   const { teach } = parseTeachRequest(parseMode(input.value).prompt)
 
@@ -321,8 +347,28 @@ async function resumeThread(id: string): Promise<void> {
   input.focus()
 }
 
+/** Passes a change to the running task. Nothing said just lets it carry on. */
+function steer(text: string): void {
+  if (recorder) cancelListening()
+  if (!text) {
+    window.argus.hide()
+    return
+  }
+  void window.argus.steer(text).then((heard) => {
+    steering = false
+    if (heard) return
+    input.value = text
+    syncChip()
+    setStatus('That task had just finished. Press Enter to send this as a new one.')
+  })
+}
+
 function submit(text: string): void {
   const trimmed = text.trim()
+  if (steering) {
+    steer(trimmed)
+    return
+  }
   if (!trimmed || awaitingAnswer) return
 
   // Typing over a live recording means they have changed their mind about it.
@@ -387,6 +433,8 @@ function submit(text: string): void {
   renderOptions()
 
   const forced = manualMode ?? undefined
+  const aloud = spoken
+  spoken = false
   /**
    * A question that failed - over quota, Gemini busy, no capture - goes back
    * in the box so Enter retries it. Only a question still showing in the
@@ -397,7 +445,7 @@ function submit(text: string): void {
   let retry = ''
 
   void window.argus
-    .submit(isBareKey ? `/key ${trimmed}` : trimmed, forced)
+    .submit(isBareKey ? `/key ${trimmed}` : trimmed, forced, aloud)
     .then((result) => {
       if (activeAnswer && result.ok) {
         activeAnswer.textContent = result.message
@@ -456,8 +504,10 @@ rec.addEventListener('click', () => {
     })
 })
 
-window.argus.onOpened(({ capture, error, notice, memory }) => {
+window.argus.onOpened(({ capture, error, notice, memory, steering: overRun }) => {
   cancelListening()
+  steering = overRun === true
+  spoken = false
   awaitingAnswer = false
   streaming = false
   highlighted = -1
@@ -484,6 +534,12 @@ window.argus.onOpened(({ capture, error, notice, memory }) => {
   } else {
     setStatus('')
   }
+})
+
+window.argus.onSpeak((text, rate) => {
+  if (text === null) stopSpeaking()
+  // Never over a live microphone: it would transcribe its own voice.
+  else if (!recorder) speak(text, rate, (hint) => setStatus(hint))
 })
 
 window.argus.onDelta((delta) => {
@@ -567,6 +623,7 @@ input.addEventListener('input', () => {
  */
 async function startListening(): Promise<void> {
   if (recorder || awaitingAnswer) return
+  stopSpeaking()
 
   const token = ++listenToken
   // Opening the microphone is not instant, and people speak as soon as they
@@ -661,7 +718,15 @@ async function stopListening(): Promise<void> {
       return
     }
 
+    // To a running task it goes straight in: the agent is waiting on it, and
+    // whatever it does next is still shown, and still asked about.
+    if (steering) {
+      steer(text)
+      return
+    }
+
     input.value = text
+    spoken = true
     manualMode = manualMode ?? parseMode(text).mode
     syncChip()
     renderOptions()
@@ -700,6 +765,7 @@ mic.addEventListener('click', () => {
 })
 
 chip.addEventListener('click', () => {
+  if (steering) return
   manualMode = currentMode() === 'agent' ? 'talk' : 'agent'
   syncChip()
   input.focus()

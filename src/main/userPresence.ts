@@ -83,6 +83,14 @@ export function watchUser(): () => void {
   }
 }
 
+/**
+ * Forgets the last input. Typing an instruction to the agent is not taking the
+ * machine back from it, so it should get on with it rather than wait politely.
+ */
+export function forgetUserInput(): void {
+  lastInput = 0
+}
+
 /** When the user last clicked, typed or scrolled. 0 if they have not. */
 export function lastUserInputAt(): number {
   return lastInput

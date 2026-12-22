@@ -20,7 +20,8 @@ Rules:
 - If the last step clearly did not work, point at the right thing again and use detail to say what went wrong, gently.
 - If what they asked for is not reachable from this screen, use the first steps to get there - open the browser, navigate to the site - one step at a time.
 - Call lesson_done the moment the goal on screen is achieved, with a one-sentence summary of what they learned.
-- Never guess at UI you cannot see in the screenshot.`
+- Never guess at UI you cannot see in the screenshot.
+- Write title, detail and the summary in the language the person used, or the one they asked for. Keep the names of buttons and menus exactly as they appear on screen, so they can find them.`
 
 const FUNCTION_DECLARATIONS = [
   {
@@ -33,6 +34,11 @@ const FUNCTION_DECLARATIONS = [
         y: { type: 'NUMBER', description: 'Vertical position, 0-1000.' },
         title: { type: 'STRING', description: 'Short imperative naming the control.' },
         detail: { type: 'STRING', description: 'One or two sentences: what this does and why.' },
+        target: {
+          type: 'STRING',
+          description:
+            'The exact words shown on that control, copied from the screen in their original language. Leave out for an icon with no text.'
+        },
         action: {
           type: 'STRING',
           enum: ['click', 'type', 'look'],
@@ -95,7 +101,9 @@ const ACTIONS: TeachAction[] = ['click', 'type', 'look']
 
 function toStep(args: Record<string, unknown>): Omit<TeachStep, 'index'> {
   const action = String(args['action'] ?? 'click') as TeachAction
+  const target = typeof args['target'] === 'string' ? args['target'].trim() : ''
   return {
+    ...(target ? { target } : {}),
     x: Number(args['x'] ?? 500),
     y: Number(args['y'] ?? 500),
     title: String(args['title'] ?? 'Next step'),

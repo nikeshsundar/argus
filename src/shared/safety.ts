@@ -98,6 +98,17 @@ const RISKY_PATTERN = new RegExp(
 )
 
 /**
+ * Button names that commit something, as Windows reports them.
+ *
+ * Shorter than the list above on purpose. That one reads a sentence about what
+ * a step is for; this one reads the bare name of whatever is under the
+ * pointer, where "Format" is a menu and "Share" only opens a dialog. A prompt
+ * on every menu would teach people to click Allow without looking.
+ */
+const COMMITTING_NAME =
+  /\b(send|post|publish|tweet|submit|pay|buy|purchase|check\s*out|place\s+(?:your\s+)?order|confirm|transfer|donate|subscribe|unsubscribe|delete|remove|erase|discard|uninstall|install|wipe|overwrite|deactivate|sign\s*out|log\s*out|shut\s*down|restart|authori[sz]e|approve)\b/i
+
+/**
  * Programs that can run commands or change the system itself, matched on a
  * squashed form of the name so spacing and punctuation cannot slip one past.
  *
@@ -192,6 +203,12 @@ export function riskOf(action: AgentAction): string | null {
 
   if (flagged) return purpose || 'The agent marked this step as sensitive.'
   if (purpose && RISKY_PATTERN.test(purpose)) return purpose
+
+  // The model said nothing alarming, but the button itself does. This is the
+  // one check that does not take the model's word for what it is clicking.
+  if (action.type === 'click' && action.presses && COMMITTING_NAME.test(action.presses)) {
+    return `Click "${action.presses}"`
+  }
 
   switch (action.type) {
     case 'launch':

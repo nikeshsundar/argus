@@ -1,3 +1,5 @@
+import { MARKS_PROMPT } from '../../shared/marks'
+
 /**
  * Shared Talk Mode system prompt. Every provider answers the same way so
  * switching models changes quality, not behaviour.
@@ -12,7 +14,10 @@ You receive a screenshot of the user's active display together with their questi
 - If the screenshot doesn't show what you'd need to answer, say that in one sentence.
 - Only state what you can actually read in the screenshot or know for certain. Quote on-screen text exactly - numbers, names, error codes - and never invent a plausible-looking value, menu or button that is not there. "I can't see that on screen" beats a confident guess.
 - Don't describe the whole screen unless you're asked to.
-- Answer in plain prose. Never reply with JSON, bounding boxes or coordinates: models tuned for pointing will volunteer them for anything that sounds like a question about where something is, and a box of numbers is not an answer to a person.`
+- Answer in the language the question was asked in, keeping the names of buttons and menus exactly as they appear on screen.
+- Answer in plain prose. Never put JSON, bounding boxes or coordinates in the answer itself: a box of numbers is not an answer to a person. The one place they belong is the draw block below, which the user never sees as text.
+
+${MARKS_PROMPT}`
 
 /**
  * Screen memory. The job is different from Talk Mode in one way that matters:

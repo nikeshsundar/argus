@@ -1,5 +1,7 @@
 import { toScreenPoint } from '../shared/agent'
 import type { TeachResult, TeachStep } from '../shared/teach'
+import { findControl, lookTwice, type Found } from '../shared/controls'
+import { readControls } from './controlReader'
 import { watchEscape } from './hotkey'
 import { clearTeachStep, hideOverlay, showOverlay, updateTeachStep } from './overlayWindow'
 import { createTeachProvider } from './providers'
@@ -65,6 +67,7 @@ export async function runTeachLesson({
       // would start explaining its own explanation.
       clearTeachStep()
       hideOverlay()
+      const controls = readControls()
       const capture = await captureActiveDisplay()
       showOverlay('teach')
 
@@ -72,10 +75,15 @@ export async function runTeachLesson({
       if (turn.kind === 'done') return { ok: true, summary: turn.summary }
 
       const step: TeachStep = { ...turn.step, index }
-      const target = toScreenPoint(step.x, step.y, {
-        width: capture.info.width,
-        height: capture.info.height
-      })
+      const size = { width: capture.info.width, height: capture.info.height }
+      const seen = toScreenPoint(step.x, step.y, size)
+      // The real control if Windows knows it, the model's estimate otherwise.
+      const found = step.target
+        ? await lookTwice(await controls(capture), () => readControls()(capture), (list) =>
+            findControl(step.target, seen, list, size)
+          )
+        : null
+      const target = found ? { x: found.x, y: found.y } : seen
 
       updateTeachStep(step, target)
       onStep?.(step)
@@ -85,7 +93,7 @@ export async function runTeachLesson({
         return { ok: false, summary: `Lesson stopped after ${index} steps.` }
       }
 
-      lastResult = describeWhatTheyDid(action, target)
+      lastResult = describeWhatTheyDid(action, target, found)
       await new Promise((resolve) => setTimeout(resolve, SETTLE_MS))
     }
 
@@ -110,14 +118,22 @@ export async function runTeachLesson({
  */
 function describeWhatTheyDid(
   action: { kind: 'clicked'; x: number; y: number } | { kind: 'advanced' },
-  target: { x: number; y: number }
+  target: { x: number; y: number },
+  found: Found | null
 ): string {
   if (action.kind === 'advanced') {
     return 'They pressed Space to move on. Check the screenshot for what changed.'
   }
 
   const distance = Math.round(Math.hypot(action.x - target.x, action.y - target.y))
-  return distance <= ON_TARGET_PX
+  return distance <= ON_TARGET_PX || insideControl(action, found)
     ? `They clicked the control you pointed at (${distance}px from centre).`
     : `They clicked ${distance}px away from where you pointed, at roughly (${action.x}, ${action.y}) on screen. They may have misread the step - check the screenshot before assuming it worked.`
+}
+
+/** A wide button is hit anywhere on it, however far that is from its middle. */
+function insideControl(point: { x: number; y: number }, found: Found | null): boolean {
+  if (!found) return false
+  const { x, y, width, height } = found.control
+  return point.x >= x && point.x <= x + width && point.y >= y && point.y <= y + height
 }

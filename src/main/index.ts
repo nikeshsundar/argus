@@ -26,6 +26,14 @@ for (const stream of [process.stdout, process.stderr]) {
   })
 }
 import { runAgentTask } from './agentLoop'
+import { readControls, stopControlReader, warmControlReader } from './controlReader'
+import { clearJobs, findJob, listJobs, notifyJob, startJob, stopJobs } from './jobs'
+import { steering } from './steering'
+import { hush, noteAskedAloud, say, sayAnyway, speakAsItComes } from './voice'
+import { findControl, type Control } from '../shared/controls'
+import { parseJobCommand, renderJobs, type Job } from '../shared/jobs'
+import { MarkFilter, splitAnswer, type Mark } from '../shared/marks'
+import { describeVoice, parseVoiceCommand } from '../shared/speech'
 import { runSop } from './sopRunner'
 import { parseSopCommand } from '../shared/sop'
 import { runRecipe } from './recipes'
@@ -80,7 +88,14 @@ import {
   showRequestBar
 } from './requestBar'
 import { captureActiveDisplay, type Capture } from './screenshot'
-import { isOverlayVisible } from './overlayWindow'
+import {
+  clearMarks,
+  isApprovalPending,
+  isOverlayVisible,
+  noteOverlay,
+  showMarks
+} from './overlayWindow'
+import { agentIsActing, forgetUserInput } from './userPresence'
 import {
   configureMemory,
   heldFrames,
@@ -121,6 +136,9 @@ const HOTKEY_FALLBACKS = ['Super+`', 'Control+Shift+Space', 'Control+Alt+Space',
  */
 let pendingCapture: Capture | null = null
 
+/** The controls that were on that same screen, for drawing on them exactly. */
+let pendingControls: Promise<Control[]> = Promise.resolve([])
+
 /**
  * The conversation being added to. A fresh one starts with each capture; an
  * older one can be resumed from history, in which case the screenshot attaches
@@ -154,6 +172,7 @@ let agentRuns: AgentRunRecord[] = []
 
 function clearPendingCapture(): void {
   pendingCapture = null
+  pendingControls = Promise.resolve([])
 }
 
 /**
@@ -188,6 +207,8 @@ function watchForDismiss(): void {
     if (!isRequestBarVisible()) return
     abortInFlight()
     clearPendingCapture()
+    hush()
+    clearMarks()
     hideRequestBar()
   })
 }
@@ -202,16 +223,32 @@ function stopWatchingForDismiss(): void {
  * never appears in the image the model sees.
  */
 async function openRequestBar(notice?: string): Promise<void> {
+  // Pressing the hotkey is asking for attention, so whatever was being said or
+  // pointed at is over. Rubbed out before the capture, or it would be in it.
+  hush()
+  clearMarks()
+
   if (isRequestBarVisible()) {
     stopWatchingForDismiss()
     hideRequestBar()
+    // Closed again without a word: the task carries straight on.
+    if (steering.isOpen()) forgetUserInput()
+    steering.setOpen(false)
+    return
+  }
+
+  if (steering.active()) {
+    await openOverRun()
     return
   }
 
   abortInFlight()
 
   try {
-    pendingCapture = await captureActiveDisplay()
+    const reading = readControls()
+    const capture = await captureActiveDisplay()
+    pendingCapture = capture
+    pendingControls = reading(capture)
     startNewThread()
     showRequestBar({ capture: pendingCapture.info, notice })
   } catch (error) {
@@ -223,6 +260,35 @@ async function openRequestBar(notice?: string): Promise<void> {
   }
 
   watchForDismiss()
+}
+
+/** Longest to wait for the agent to finish the click or keystroke it is on. */
+const LET_GO_MS = 4000
+
+/**
+ * Opens the bar over a running task, to change it rather than replace it.
+ *
+ * The agent is told to hold first and the bar shown only once its hands are
+ * off: opening mid-keystroke would put the rest of what it was typing into our
+ * own input box.
+ */
+async function openOverRun(): Promise<void> {
+  // The approval card already has a box for changes, and is waiting on it.
+  if (isApprovalPending() || steering.isOpen()) return
+  steering.setOpen(true)
+  for (const start = Date.now(); agentIsActing() && Date.now() - start < LET_GO_MS; ) {
+    await new Promise((resolve) => setTimeout(resolve, 30))
+  }
+  // It may have finished, or been stopped, while we waited.
+  if (!steering.active() || isApprovalPending()) {
+    steering.setOpen(false)
+    return
+  }
+  showRequestBar({
+    capture: null,
+    steering: true,
+    notice: 'Paused — say what to change and it carries on from here. Esc stops the task.'
+  })
 }
 
 /**
@@ -572,6 +638,9 @@ function handleSlashCommand(text: string): SubmitResult | null {
         '/new                  start a fresh chat',
         '/forget               delete all saved chats',
         'agent <task>          take control of the machine',
+        '/bg <task>           research or write in the background while you work',
+        '/jobs                 background jobs, running and finished',
+        '/voice [auto|on|off]  answers out loud (also: slow, fast, test)',
         '/sop <long procedure> many writers in parallel (one per key) + the agent',
         '/wow                  five one-line workflows: /brief /sheet /mail /meet /launch',
         '/safety [on|strict|off]  when the agent asks before acting',
@@ -886,25 +955,83 @@ function asLessonPrompt(topic: string): string {
   ].join(' ')
 }
 
+/**
+ * Draws the marks that came with an answer, on the real controls where Windows
+ * can name them and where the model saw them otherwise.
+ */
+async function drawOnScreen(marks: Mark[], capture: Capture, controls: Control[]): Promise<void> {
+  const { width, height, displayId } = capture.info
+  const locate = (mark: Mark, list: Control[]): Control | null =>
+    findControl(mark.text, { x: (mark.x / 1000) * width, y: (mark.y / 1000) * height }, list, {
+      width,
+      height
+    })?.control ?? null
+  // One more read for all of them, if any went unfound - see `lookTwice`.
+  const again = marks.some((mark) => mark.text && !locate(mark, controls))
+    ? await readControls()(capture)
+    : []
+
+  // Dismissed while the answer was finishing: nothing left to illustrate.
+  if (!isRequestBarVisible()) return
+  showMarks(
+    marks.map((mark) => {
+      const seen = { x: (mark.x / 1000) * width, y: (mark.y / 1000) * height }
+      const place = locate(mark, controls) ?? locate(mark, again) ?? {
+        x: seen.x - (mark.w / 2000) * width,
+        y: seen.y - (mark.h / 2000) * height,
+        width: (mark.w / 1000) * width,
+        height: (mark.h / 1000) * height
+      }
+      return {
+        shape: mark.shape,
+        x: place.x,
+        y: place.y,
+        width: place.width,
+        height: place.height,
+        ...(mark.note ? { note: mark.note } : {})
+      }
+    }),
+    displayId
+  )
+  // The answer stays readable where the two meet.
+  getRequestBar()?.moveTop()
+}
+
 async function runTalkMode(prompt: string, capture: Capture): Promise<SubmitResult> {
   const provider = createTalkProvider()
   const bar = getRequestBar()
+  const controls = pendingControls
 
   abortInFlight()
+  clearMarks()
   const controller = new AbortController()
   inFlight = controller
 
+  // What the user reads and hears is the answer without its drawing notes.
+  const speech = speakAsItComes()
+  const reading = new MarkFilter((text) => {
+    if (controller.signal.aborted) return
+    bar?.webContents.send('argus:delta', text)
+    speech?.push(text)
+  })
+
   try {
-    const answer = await provider.ask({
+    const reply = await provider.ask({
       prompt,
       image: capture.model.png,
       history: thread.turns,
       imageAnchor,
       signal: controller.signal,
-      onDelta: (delta) => {
-        if (!controller.signal.aborted) bar?.webContents.send('argus:delta', delta)
-      }
+      onDelta: (delta) => reading.push(delta)
     })
+    reading.end()
+    if (!controller.signal.aborted) speech?.end()
+
+    const { text, marks } = splitAnswer(reply)
+    const answer = text || (marks.length > 0 ? 'Here — marked on your screen.' : '')
+    if (marks.length > 0 && !controller.signal.aborted) {
+      await drawOnScreen(marks, capture, await controls)
+    }
     thread.turns.push({ role: 'user', text: prompt }, { role: 'model', text: answer })
     saveThread(thread)
     return { ok: true, mode: 'talk', message: answer || '(empty response)' }
@@ -931,8 +1058,12 @@ async function runTalkMode(prompt: string, capture: Capture): Promise<SubmitResu
  * own window being in it.
  */
 async function reopenAfterRun(notice: string, failed: boolean): Promise<void> {
+  say(notice.split('\n\n')[0]!)
   try {
-    pendingCapture = await captureActiveDisplay()
+    const reading = readControls()
+    const capture = await captureActiveDisplay()
+    pendingCapture = capture
+    pendingControls = reading(capture)
     showRequestBar({ capture: pendingCapture.info, ...(failed ? { error: notice } : { notice }) })
   } catch {
     clearPendingCapture()
@@ -953,13 +1084,19 @@ async function runTeach(topic: string): Promise<SubmitResult> {
     const result = await runTeachLesson({
       topic,
       signal: controller.signal,
-      onStep: (step) =>
+      onStep: (step) => {
+        // The last step is behind them; finishing its sentence would only talk
+        // over the one they need now.
+        hush()
+        say(`${step.title}. ${step.detail}`)
         bar?.webContents.send('argus:agent-step', {
           description: `${step.index}. ${step.title}`,
           index: step.index,
           max: step.index
         })
+      }
     })
+    hush()
     await reopenAfterRun(result.summary, !result.ok)
     return { ok: result.ok, mode: 'agent', message: result.summary }
   } catch (error) {
@@ -1093,6 +1230,89 @@ async function runRecipeFromBar(recipe: RecipeCommand): Promise<SubmitResult> {
   }
 }
 
+/** "/voice": when Argus answers out loud, and how fast. */
+function handleVoiceCommand(text: string): SubmitResult | null {
+  const command = parseVoiceCommand(text)
+  const ok = (message: string): SubmitResult => ({ ok: true, mode: 'talk', message })
+  const current = (): string => {
+    const { voiceMode, voiceRate } = loadSettings()
+    return describeVoice(voiceMode, voiceRate)
+  }
+  switch (command.kind) {
+    case 'none':
+      return null
+    case 'status':
+      return ok(`${current()}\n\n/voice auto · on · off · slow · normal · fast · test`)
+    case 'mode':
+      updateSettings({ voiceMode: command.mode })
+      if (command.mode === 'on') sayAnyway('Voice on.')
+      return ok(current())
+    case 'rate':
+      updateSettings({ voiceRate: command.rate })
+      sayAnyway('This is how fast I talk now.')
+      return ok(current())
+    case 'test':
+      sayAnyway('Hello, this is Argus. If you can hear me, voice is working.')
+      return ok('Speaking now. Silent? Check the volume, and that Windows has a voice under Settings → Time & language → Speech.')
+    case 'bad':
+      return {
+        ok: false,
+        mode: 'talk',
+        message: `"${command.raw}" is not a voice setting. Try: auto, on, off, slow, normal, fast, test, or a speed from 0.5 to 2.`
+      }
+  }
+}
+
+/** Shows a finished job in the bar, from its notification. */
+function openJob(job: Job): void {
+  if (steering.active() || isRequestBarVisible()) return
+  void openRequestBar(`${job.name}\n\n${job.result}`)
+}
+
+/** "/bg", "/jobs" and "... in the background". Never touches the screen. */
+function handleJobCommand(text: string): SubmitResult | null {
+  const command = parseJobCommand(text)
+  const ok = (message: string): SubmitResult => ({ ok: true, mode: 'talk', message })
+  const fail = (message: string): SubmitResult => ({ ok: false, mode: 'talk', message })
+
+  switch (command.kind) {
+    case 'none':
+      return null
+    case 'usage':
+      return fail('Try: /bg compare the 3 best free video editors for Windows — then /jobs to see how it is going.')
+    case 'start':
+      try {
+        const job = startJob(command.task, (finished) => {
+          notifyJob(finished, () => openJob(finished))
+          say(finished.state === 'done' ? `${finished.name} is ready.` : `${finished.name} did not finish.`)
+        })
+        return ok(
+          `Started "${job.name}" in the background. Carry on — you will get a notification when it is ready, and "/jobs ${job.id}" reads it.`
+        )
+      } catch (error) {
+        return fail(error instanceof Error ? error.message : 'That job could not start.')
+      }
+    case 'list':
+      return ok(renderJobs(listJobs(), Date.now()))
+    case 'show': {
+      const job = findJob(command.id)
+      if (!job) return fail(`There is no job ${command.id}. "/jobs" lists them.`)
+      if (job.state === 'running') return ok(renderJobs([job], Date.now()))
+      return job.state === 'done' ? ok(`${job.name}\n\n${job.result}`) : fail(`${job.name}: ${job.result}`)
+    }
+    case 'stop': {
+      const stopped = stopJobs(command.id)
+      return stopped > 0
+        ? ok(`Stopped ${stopped} job${stopped === 1 ? '' : 's'}.`)
+        : fail(command.id === null ? 'Nothing is running.' : `Job ${command.id} is not running.`)
+    }
+    case 'clear': {
+      const cleared = clearJobs()
+      return ok(`Cleared ${cleared} finished job${cleared === 1 ? '' : 's'}. Their results are still in "/history".`)
+    }
+  }
+}
+
 async function runAgent(task: string): Promise<SubmitResult> {
   const bar = getRequestBar()
   // Taken before the bar is hidden and before anything moves, so a saved
@@ -1166,7 +1386,30 @@ function registerIpc(): void {
     return await transcribe(Buffer.from(wav))
   })
 
-  ipcMain.handle('argus:submit', async (_event, text: string, forced?: Mode) => {
+  // Something said to a task that is already running.
+  ipcMain.handle('argus:steer', (_event, text: string): boolean => {
+    const heard = steering.say(String(text))
+    // The task ended first. The bar keeps the words, to send as a new request.
+    if (!heard) return false
+    hideRequestBar()
+    // Typing here was talking to the agent, not taking the machine back.
+    forgetUserInput()
+    noteOverlay('Got it — changing course')
+    steering.setOpen(false)
+    return true
+  })
+
+  ipcMain.handle('argus:submit', async (_event, text: string, forced?: Mode, aloud = false) => {
+    hush()
+    clearMarks()
+    noteAskedAloud(aloud === true)
+
+    const voiceCommand = handleVoiceCommand(text)
+    if (voiceCommand) return voiceCommand
+
+    const jobCommand = handleJobCommand(text)
+    if (jobCommand) return jobCommand
+
     // "/sop" before everything else: like "/run" it has to await a whole run,
     // and the unknown-command guard in handleSlashCommand would reject it.
     const sopCommand = parseSopCommand(text)
@@ -1260,6 +1503,16 @@ function registerIpc(): void {
   })
 
   ipcMain.on('argus:hide', () => {
+    hush()
+    clearMarks()
+    // Closing the bar over a run only closes the bar. The run carries on, and
+    // Escape - which reaches here too - has already stopped it separately.
+    if (steering.active()) {
+      hideRequestBar()
+      forgetUserInput()
+      steering.setOpen(false)
+      return
+    }
     stopWatchingForDismiss()
     abortInFlight()
     clearPendingCapture()
@@ -1334,9 +1587,12 @@ if (!app.requestSingleInstanceLock()) {
   app.on('second-instance', () => void openRequestBar())
 
   void app.whenReady().then(() => {
+    // Without this Windows drops notifications, or files them under Electron.
+    app.setAppUserModelId('com.argus.desktop')
     // Registered before any window exists, so it governs all of them.
     hardenWindows()
     createRequestBar()
+    warmControlReader()
     allowMicrophone()
     registerIpc()
 
@@ -1392,6 +1648,8 @@ if (!app.requestSingleInstanceLock()) {
     saveThread(thread)
     disposeHotkeys()
     abortInFlight()
+    stopJobs(null)
+    stopControlReader()
     clearPendingCapture()
   })
 }

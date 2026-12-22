@@ -8,6 +8,13 @@ import { healLimits, NO_LIMITS, type Limits } from '../shared/limits'
 import { DEFAULT_MODEL_ID } from '../shared/models'
 import { DEFAULT_MINUTES } from '../shared/recall'
 import { inferProviderFromKey } from '../shared/keys'
+import {
+  DEFAULT_VOICE_MODE,
+  DEFAULT_VOICE_RATE,
+  MAX_VOICE_RATE,
+  MIN_VOICE_RATE,
+  type VoiceMode
+} from '../shared/speech'
 import type { ProviderName } from '../shared/types'
 
 export type { ProviderName }
@@ -67,6 +74,9 @@ export interface Settings {
   approvalMode: ApprovalMode
   /** What the agent may ever do, set in advance. See `shared/limits.ts`. */
   limits: Limits
+  /** When Argus answers out loud. See `shared/speech.ts`. */
+  voiceMode: VoiceMode
+  voiceRate: number
 }
 
 /**
@@ -92,7 +102,9 @@ const DEFAULTS: Settings = {
   memoryEnabled: false,
   memoryMinutes: DEFAULT_MINUTES,
   approvalMode: DEFAULT_APPROVAL_MODE,
-  limits: NO_LIMITS
+  limits: NO_LIMITS,
+  voiceMode: DEFAULT_VOICE_MODE,
+  voiceRate: DEFAULT_VOICE_RATE
 }
 
 let cache: Settings | null = null
@@ -168,6 +180,10 @@ export function loadSettings(): Settings {
     stored.limits = healLimits(stored.limits)
     if (!['sensitive', 'every', 'off'].includes(stored.approvalMode)) {
       stored.approvalMode = DEFAULTS.approvalMode
+    }
+    if (!['auto', 'on', 'off'].includes(stored.voiceMode)) stored.voiceMode = DEFAULTS.voiceMode
+    if (!(stored.voiceRate >= MIN_VOICE_RATE && stored.voiceRate <= MAX_VOICE_RATE)) {
+      stored.voiceRate = DEFAULTS.voiceRate
     }
     if (!stored.geminiKeyCooldowns || typeof stored.geminiKeyCooldowns !== 'object') {
       stored.geminiKeyCooldowns = {}

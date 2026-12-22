@@ -19,6 +19,8 @@ export interface TeachStep {
   /** One or two sentences on what this does and why. */
   detail: string
   action: TeachAction
+  /** The words on the control, so the ghost can land on the real one exactly. */
+  target?: string
   /** 1-based, for "Step 3" in the caption. */
   index: number
 }

@@ -11,6 +11,17 @@ export interface Intent {
   sensitive?: boolean
 }
 
+/** Which control an action is for, beyond the point it was aimed at. */
+export interface Aim {
+  /** The words the model read on the control. Matched to the real one by name. */
+  target?: string
+  /**
+   * What Windows says the button under the pointer is called. Filled in by
+   * Argus, never by the model - see `pressedName` in `shared/controls.ts`.
+   */
+  presses?: string
+}
+
 /**
  * Actions the model may take while driving the computer.
  *
@@ -26,7 +37,7 @@ export type AgentAction = AgentActionKind & {
 type AgentActionKind =
   | { type: 'launch'; name: string }
   | { type: 'openUrl'; url: string }
-  | ({ type: 'click'; x: number; y: number; button: 'left' | 'right'; double: boolean } & Intent)
+  | ({ type: 'click'; x: number; y: number; button: 'left' | 'right'; double: boolean } & Intent & Aim)
   | { type: 'move'; x: number; y: number }
   | ({ type: 'type'; text: string } & Intent)
   /**
@@ -37,7 +48,7 @@ type AgentActionKind =
    * free tier capped at 20 requests a day, collapsing that to one is the
    * difference between finishing a task and running out halfway.
    */
-  | ({ type: 'typeInto'; x: number; y: number; text: string; submit: boolean } & Intent)
+  | ({ type: 'typeInto'; x: number; y: number; text: string; submit: boolean } & Intent & Aim)
   | ({ type: 'keys'; keys: string[] } & Intent)
   | { type: 'scroll'; direction: 'up' | 'down'; clicks: number }
   | { type: 'wait'; seconds: number }

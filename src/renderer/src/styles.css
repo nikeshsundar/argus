@@ -173,6 +173,25 @@ body {
   border-color: rgba(22, 104, 214, 0.24);
 }
 
+/* The footer says Esc closes the bar. Over a running task it stops the task. */
+.bar[data-steering='true'] .hints {
+  display: none;
+}
+
+/* A change to a task already running: the agent's colour, but only its edge. */
+.chip[data-mode='steer'] {
+  color: var(--agent-deep);
+  background: var(--talk-soft);
+  border-color: var(--agent-deep);
+}
+
+/* Neutral: a background job touches nothing on the machine. */
+.chip[data-mode='background'] {
+  color: var(--text);
+  background: rgba(0, 0, 0, 0.05);
+  border-color: rgba(0, 0, 0, 0.16);
+}
+
 #input {
   flex: 1;
   min-width: 0;

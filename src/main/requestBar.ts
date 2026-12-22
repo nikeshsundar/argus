@@ -94,6 +94,8 @@ export function showRequestBar(payload: OpenedEvent): void {
   })
 
   win.showInactive()
+  // Above any other pinned window, which "always on top" does not promise.
+  win.moveTop()
   win.focus()
   // The recording indicator is attached here rather than by each caller, so
   // there is no way to open the bar without it: a screen recorder that is only

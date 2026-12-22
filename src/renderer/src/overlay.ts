@@ -1,5 +1,6 @@
 import { advanceHint } from '../../shared/teach'
 import type { ApprovalDecision } from '../../shared/types'
+import { drawMarks } from './drawing'
 
 const action = document.querySelector<HTMLSpanElement>('#action')!
 const step = document.querySelector<HTMLSpanElement>('#step')!
@@ -31,8 +32,14 @@ const CAPTION_MARGIN = { x: 380, y: 220 }
 const TAG_MARGIN = { x: 170, y: 56 }
 
 
+const marksLayer = document.querySelector<HTMLDivElement>('#marks')!
+
+window.argus.onMarks((marks) => drawMarks(marksLayer, marks))
+
 window.argus.onOverlayKind((kind) => {
   document.body.dataset['kind'] = kind
+  // A drawing belongs to the answer it came with, not to the run after it.
+  if (kind !== 'draw') drawMarks(marksLayer, null)
   if (kind === 'teach') {
     action.textContent = 'Argus is showing you how — it will not touch anything'
     step.textContent = ''

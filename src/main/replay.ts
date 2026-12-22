@@ -1,7 +1,9 @@
 import { screen } from 'electron'
-import { describeAction, type ScreenSize } from '../shared/agent'
+import { describeAction, type AgentAction, type ScreenSize } from '../shared/agent'
 import type { AgentStepEvent } from '../shared/types'
 import { REPLAY_SETTLE_MS, type Workflow } from '../shared/workflow'
+import { aimAction, lookTwice } from '../shared/controls'
+import { readControlsHere, warmControlReader } from './controlReader'
 import { watchEscape } from './hotkey'
 import { executeAction } from './inputSim'
 import { gateAction } from './approval'
@@ -47,6 +49,28 @@ export function activeScreenSize(): ScreenSize {
  * settled the first time round. That is what makes it free and quick, and also
  * what makes it blind - see `screenDrifted` for the one case worth refusing.
  */
+/**
+ * How long a browser gets to describe its page after first being asked.
+ * Measured at just under 0.4s; a live run spends longer than that on the model.
+ */
+const WAKE_MS = 450
+
+/** The same step, moved onto the control it was recorded for if that is found. */
+async function aimAgain(recorded: AgentAction, size: ScreenSize): Promise<AgentAction> {
+  const aimed = await lookTwice(
+    await readControlsHere(),
+    async () => {
+      await new Promise((resolve) => setTimeout(resolve, WAKE_MS))
+      return readControlsHere()
+    },
+    (controls) => {
+      const found = aimAction(recorded, controls, size, { anywhere: true })
+      return found === recorded ? null : found
+    }
+  )
+  return aimed ?? recorded
+}
+
 export async function replayWorkflow({
   workflow,
   signal,
@@ -68,6 +92,7 @@ export async function replayWorkflow({
 
   showOverlay()
   void presentGhost()
+  warmControlReader()
 
   // A replay drives the pointer exactly as the agent does, so it owes the user
   // the same courtesy: stand aside the moment they touch anything.
@@ -76,7 +101,7 @@ export async function replayWorkflow({
 
   try {
     const limits = loadSettings().limits
-    for (const [index, action] of workflow.actions.entries()) {
+    for (const [index, recorded] of workflow.actions.entries()) {
       if (stoppedByUser || signal.aborted) {
         return { ok: false, summary: `Stopped after ${index} of ${total} steps.` }
       }
@@ -86,6 +111,13 @@ export async function replayWorkflow({
       if (stoppedByUser || signal.aborted) {
         return { ok: false, summary: `Stopped after ${index} of ${total} steps.` }
       }
+
+      // A step that remembers which control it was for looks for it again, so a
+      // window that has moved since is followed instead of clicked where it was.
+      const action =
+        'target' in recorded && recorded.target
+          ? await aimAgain(recorded, size)
+          : recorded
 
       const event: AgentStepEvent = {
         description: describeAction(action),
