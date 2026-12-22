@@ -443,7 +443,7 @@ footer{ padding:64px 0 44px; border-top:1px solid var(--edge-2); }
               <div class="k">How to get there</div>
               <div class="v">
                 <p>Press <kbd>Alt</kbd> + <kbd>`</kbd> and just type a question. Anything that reads like one — a question mark, an opening question word, or a verb aimed at Argus rather than the machine — is answered rather than performed.</p>
-                <p class="muted">The bar opens beside your pointer, where you are already looking. Near an edge it flips to the other side of the cursor rather than covering the thing you asked about. Drag it anywhere and it stays put.</p>
+                <p class="muted">The bar opens in the upper middle of the screen, like Spotlight on a Mac. As you type, a list under it shows what Argus can do with your words: do it for me, just tell me, show me how. Drag it anywhere by the eye and it stays put.</p>
                 <p class="muted">If a question reads like an order and gets routed to the agent by mistake, prefix it with <code>ask</code>.</p>
               </div>
             </div>
@@ -485,7 +485,7 @@ footer{ padding:64px 0 44px; border-top:1px solid var(--edge-2); }
               <div class="k">How to get there</div>
               <div class="v">
                 <p>Type what you want done. Acting is the default: anything that is not recognisably a question goes to the agent, so there is no magic word to remember.</p>
-                <p class="muted">Click the <b>Talk</b> chip to force it, or prefix with <code>agent</code> when the wording is ambiguous.</p>
+                <p class="muted">Pick <b>Do it for me</b> in the list to force it, or prefix with <code>agent</code> when the wording is ambiguous.</p>
               </div>
             </div>
             <div class="row">
@@ -535,13 +535,13 @@ footer{ padding:64px 0 44px; border-top:1px solid var(--edge-2); }
         <section class="feat" id="teach">
           <span class="feat-tag">Shows</span>
           <h3>Teach Mode</h3>
-          <p>The inverse of Agent Mode: ask to be <em>taught</em> and it refuses to do it for you. A blue ghost cursor appears over the real control, captioned with what the step does and why — and then it waits. You click. It looks at the new screen and points at the next thing.</p>
+          <p>The inverse of Agent Mode: ask to be <em>taught</em> and it refuses to do it for you. The real control lights up, with a card saying what the step does and why — and then it waits. You click. It looks at the new screen and lights up the next thing.</p>
 
           <div class="rows">
             <div class="row">
               <div class="k">How to get there</div>
               <div class="v">
-                <p>Start your request with <code>teach me</code>, then click the chip to <b>Agent</b> so it points at your screen rather than writing out steps.</p>
+                <p>Start your request with <code>teach me</code>, or type what you want and pick <b>Show me how</b> in the list.</p>
                 <p class="muted">Left on <b>Talk</b>, the same words give you a numbered written walkthrough instead — useful when you want something you can keep.</p>
               </div>
             </div>
@@ -565,8 +565,10 @@ footer{ padding:64px 0 44px; border-top:1px solid var(--edge-2); }
             <div class="row">
               <div class="k">Worth knowing</div>
               <div class="v">
-                <p>Teach Mode <b>never touches your mouse or keyboard.</b> The ghost cursor is a drawing on a click-through overlay; every real click is yours. Nothing advances on a timer, so a step stays up for as long as you need.</p>
-                <p class="muted">Press <kbd>Space</kbd> or <kbd>Enter</kbd> to skip ahead a step, <kbd>Esc</kbd> to end the lesson.</p>
+                <p>It <b>points at what is really there.</b> The model picks from the list of controls Windows reports, so a step naming a button that is not there is sent back to be checked, and a guess is marked as one. When you type, it marks the exact line and lights up each letter.</p>
+                <p>It <b>never touches your mouse or keyboard.</b> The light is a drawing on a click-through overlay; every real click is yours. A step stays up for as long as you need, and a wrong click gets a nudge, not a lecture.</p>
+                <p>Stuck? Press <kbd>Alt</kbd> + <kbd>`</kbd> in the middle of a lesson and ask.</p>
+                <p class="muted">Tap <kbd>Ctrl</kbd> to move on from any step, <kbd>Esc</kbd> to end the lesson at once.</p>
               </div>
             </div>
           </div>
@@ -930,8 +932,9 @@ footer{ padding:64px 0 44px; border-top:1px solid var(--edge-2); }
         <table>
           <thead><tr><th>Keys and prefixes</th><th>What it does</th></tr></thead>
           <tbody>
-            <tr><td>Alt + `</td><td>Open the bar from anywhere, or dismiss it. During a task, change what it is doing</td></tr>
-            <tr><td>Esc</td><td>Close the bar. During a task, stop the agent</td></tr>
+            <tr><td>Alt + `</td><td>Open the bar from anywhere, or dismiss it. During a task, change what it is doing. During a lesson, ask about the step</td></tr>
+            <tr><td>Esc</td><td>Close the bar. During a task, stop the agent. During a lesson, end it</td></tr>
+            <tr><td>Ctrl</td><td>During a lesson, tap it to move on from the step</td></tr>
             <tr><td>Enter</td><td>Send, or run the highlighted command</td></tr>
             <tr><td>&uarr; &darr;</td><td>Move through the command palette</td></tr>
             <tr><td>agent …</td><td>Force Agent Mode, whatever the wording looks like</td></tr>

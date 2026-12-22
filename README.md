@@ -65,6 +65,10 @@ Press <kbd>Alt</kbd> + <kbd>`</kbd> anywhere in Windows, then type or click the 
 
 ## watch it work
 
+![The Argus bar opens, a task is typed, and Argus opens Notepad and writes a list. Then it is asked to teach, and lights up the Export button until it is clicked](docs/readme/interface.webp)
+
+Ask, and it does it. Say *teach me*, and it lights up the button and waits for you. *The bar, the pointer and the lesson card are the app itself, filmed over a made-up desktop with the AI's part scripted.*
+
 ![Argus opens YouTube, searches and plays a video by itself](docs/demo.gif)
 
 One sentence, and Argus opens the browser, searches YouTube and plays the video. The bar at the top says what it is about to do before it does it. *Recorded on an earlier version, before it could draw on the screen, talk back or change course.*
@@ -347,7 +351,7 @@ The website has [the full guide](https://nikeshsundar.github.io/argus/features.h
 <br>
 
 Ask questions about what's on your screen with full conversation history.
-- **Opens beside your pointer**, not in a fixed spot. You press the hotkey looking at the thing you are asking about, so that is where the answer arrives — it flips to the other side of the cursor near an edge rather than sliding over the control you just asked about. Drag it somewhere and it stays there instead
+- **Opens like Spotlight.** One bar in the upper middle of the screen, always in the same place, so you can press <kbd>Alt</kbd> + <kbd>`</kbd> and type without looking for it. Drag it by the eye and it stays where you put it. It follows Windows' dark or light setting, and holds still if you have turned *Animation effects* off
 - Follow-up context preserved across messages
 - See Gemini analyze your screen in real-time
 - Chat history is persistent and resumable
@@ -362,7 +366,7 @@ Ask questions about what's on your screen with full conversation history.
 Hand over the wheel and it does the task itself.
 - Clicks, types and navigates on your real desktop
 - **The pointer travels** — an eased glide with a halo and a click ring, so you can follow every move instead of watching things happen. Tuned for speed, not for show: `/cursor demo` slows it down for recording, `/cursor instant` removes it
-- **Acting is the default.** No trigger word needed: *"open instagram"* is understood as an instruction, and so is anything else that isn't recognisably a question. The chip on the bar names the mode before you press Enter
+- **Acting is the default.** No trigger word needed: *"open instagram"* is understood as an instruction, and so is anything else that isn't recognisably a question. A list under the bar shows what Enter will do, with the other ways to handle the same words one key below
 - **Follow-ups work.** *"open gmail and summarise my unread mail"* → *"open it in Edge instead"* continues the same job, rather than
   opening Edge and calling it done. The last few tasks and how each turned out are carried into the next one, for 15 minutes or until `/new`
 - **A question gets an answer, not a travelogue.** If the task was to read, check or find something, what comes back is the thing you asked for — not "I opened Gmail"
@@ -385,13 +389,18 @@ Hand over the wheel and it does the task itself.
 
 Ask to be *taught* and it refuses to do it for you.
 
-A **blue ghost cursor** appears over the real control, captioned with what the step does and why — then it waits. You click. It looks at the new screen and points at the next thing.
+The real control **lights up**, with a card saying what the step does and why — then it waits. You click. It looks at the new screen and lights up the next thing.
 
 > *"teach me how to create a new repo in github"*
 
-- **Never touches your mouse.** The overlay is click-through; your click reaches the real UI and Argus only watches
-- **Knows when you clicked the wrong thing** — your click is reported with its distance from the target, so it re-points instead of pressing on
-- <kbd>Space</kbd> advances any step, so a missed target can't trap you; <kbd>Esc</kbd> quits
+- **Points at what is really there.** The model does not guess a spot on a picture: it picks from the list of controls Windows reports, by number. A step naming a button that isn't there is sent back to be checked. If all it has is a guess, the card says *around here*
+- **Knows where you type.** It marks the exact line the text cursor is on, and each letter of the command lights up as you type it
+- **Knows when you're done, and only then.** Clicking, typing, a shortcut and scrolling are each watched for as what they are. Then it waits for the page to finish changing before looking again
+- **Knows when you clicked the wrong thing** — it says so, and where the right one is, without spending a request
+- **Ask in the middle.** Stuck? <kbd>Alt</kbd>+<kbd>`</kbd> and say *"I don't see that button"*
+- **Checks the web too.** Apps move their buttons, so today's steps are looked up while the first one is on screen
+- **Never touches your mouse.** The overlay is click-through; your click reaches the real UI and Argus only watches. It counts key presses without recording which ones, though the next screenshot does show whatever is on your screen
+- Tap <kbd>Ctrl</kbd> to move on from any step; <kbd>Esc</kbd> ends the lesson at once, even while it is thinking
 - In Talk Mode the same phrase gives numbered written steps instead
 
 No more pausing a YouTube tutorial every four seconds to switch tabs.
@@ -500,14 +509,14 @@ Agent and Teach Mode still run on Gemini: they are a dozen quick "which control 
 
 ### Two models, on purpose
 
-Talk Mode asks one question and the answer is the product, so it runs a stronger model. Agent and Teach fire a dozen quick *"which control next"* calls per task, where a slow model is felt a dozen times over.
+Talk Mode asks one question and the answer is the product, so it runs a stronger model. Teach Mode shares it: someone reading a step doesn't notice another second, and does notice being pointed at the wrong thing. Agent Mode fires a dozen quick *"which control next"* calls per task, where a slow model is felt a dozen times over.
 
 Measured against the live API on one agent turn:
 
 | Model | Time per turn | Targeting accuracy |
 | --- | --- | --- |
 | `gemini-3.6-flash` | ~11,000 ms | — |
-| `gemini-3.5-flash-lite` *(default for Agent/Teach)* | ~1,500 ms | within 2px |
+| `gemini-3.5-flash-lite` *(Agent Mode)* | ~1,500 ms | within 2px |
 
 That is the difference between a three-minute task and a twenty-second one, with no measurable loss in where it clicks.
 
@@ -527,7 +536,7 @@ A key refused for a *daily* cap is rested for 15 minutes rather than the ~20 sec
 Argus also tries to spend fewer requests per task. Putting text in a box — an address bar, a search field, a form — used to be three round trips (click, type, press Enter) and is now one, since on a 20-a-day budget the number of steps matters more than the speed of each.
 
 > [!IMPORTANT]
-> **Free-tier quota is per model, per project, per day** — and it is small. `gemini-3.6-flash` allows **20 requests/day**, which one agent task can exhaust on its own. Since the limit is per *model*, Agent and Teach drawing on a different one gives them their own allowance. A second API key in the same Google Cloud project shares the same quota, so making a new key does not reset it.
+> **Free-tier quota is per model, per project, per day** — and it is small. `gemini-3.6-flash` allows **20 requests/day**, which one agent task can exhaust on its own. Since the limit is per *model*, setting Agent Mode to a different one gives it its own allowance, and Teach Mode moves on to it when its own runs out. A second API key in the same Google Cloud project shares the same quota, so making a new key does not reset it.
 
 </details>
 
@@ -592,16 +601,17 @@ The bar is just an input. Nothing floats over your screen until you ask it to.
 | <kbd>↑</kbd> / <kbd>↓</kbd> | Navigate the palette |
 | <kbd>Enter</kbd> | Send, or run the highlighted command |
 | <kbd>Esc</kbd> | Close the bar |
+| *pick a row* | **Do it for me**, **Just tell me**, **Show me how** or **Do it in the background**, with <kbd>↑</kbd> <kbd>↓</kbd> and <kbd>Enter</kbd> |
 | *click the chip* | Switch between **Talk** and **Agent** |
 
-The chip on the left shows what pressing <kbd>Enter</kbd> will do, and updates as you type — it turns blue and reads **Teach** the moment it sees *"teach me…"*.
+The top row of the list is what pressing <kbd>Enter</kbd> will do, and it updates as you type. The chip on the right names the mode; it turns blue and reads **Teach** the moment it sees *"teach me…"*.
 
 ### While Agent or Teach Mode is running
 | Key | Action |
 | --- | --- |
-| <kbd>Alt</kbd>+<kbd>`</kbd> | *(Agent Mode)* pause and say what to change. Close the bar without typing and it carries on |
+| <kbd>Alt</kbd>+<kbd>`</kbd> | *(Agent Mode)* pause and say what to change. *(Teach Mode)* ask about the step you are on. Close the bar without typing and it carries on |
 | <kbd>Esc</kbd> | Stop immediately — interrupts a pointer glide mid-movement |
-| <kbd>Space</kbd> | *(Teach Mode)* mark the step done and move on |
+| Tap <kbd>Ctrl</kbd> | *(Teach Mode)* mark the step done and move on |
 
 ### Commands
 Type these into the bar to configure or control Argus:
@@ -617,8 +627,8 @@ Type these into the bar to configure or control Argus:
 | `/keys clear` | Remove every stored key |
 | `/aimodel` | The model menu: Gemini (free), Claude or GPT. Says which ones your keys cover |
 | `/aimodel <n>` | Pick by row number, or by name — `/aimodel claude sonnet` |
-| `/model <model-id>` | Set a raw model id, for anything the menu doesn't list |
-| `/model agent <id>` | Change the Agent + Teach model (a fast one; see below) |
+| `/model <model-id>` | Set a raw model id for Talk and Teach, for anything the menu doesn't list |
+| `/model agent <id>` | Change the Agent Mode model (a fast one; see below) |
 | `/hotkey <combo>` | Rebind the activation hotkey (e.g., `Control+Alt+Space`) |
 | `/cursor <pace>` | Pointer speed: `natural` (default), `demo` (slow, for recording), `instant` |
 | `/save <name>` | Keep the last successful Agent run as a replayable workflow |
@@ -761,7 +771,7 @@ ffmpeg -ss 41 -t 11 -i your-recording.mp4 `
 
 Two rules worth knowing. A GIF holds 256 colours, so a decorative gradient border costs you palette entries that should be spent on UI text — crop it off. And keep the GIF under ~5 MB: it autoplays, so every visitor downloads all of it before they have decided whether they care.
 
-**Shoot Teach Mode next.** It explains itself with no narration: <kbd>Alt</kbd>+<kbd>`</kbd>, *"teach me how to change my display resolution"*, then click each thing the blue ghost cursor points at. Whatever is on your screen ends up in a public file, so close anything you would not post.
+**Shoot Teach Mode next.** It explains itself with no narration: <kbd>Alt</kbd>+<kbd>`</kbd>, *"teach me how to change my display resolution"*, then click each thing that lights up. Whatever is on your screen ends up in a public file, so close anything you would not post.
 
 </details>
 
