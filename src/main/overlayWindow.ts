@@ -1,5 +1,8 @@
 import { app, BrowserWindow, ipcMain, screen } from 'electron'
+import { release } from 'node:os'
 import { join } from 'node:path'
+import type { Rect } from '../shared/anchor'
+import type { Aim } from '../shared/lesson'
 import type { TeachStep } from '../shared/teach'
 import type {
   AgentCursorEvent,
@@ -8,6 +11,8 @@ import type {
   ApprovalRequest,
   OverlayKind,
   PlacedMark,
+  TeachButton,
+  TeachNoteEvent,
   TeachStepEvent,
   TodoItem
 } from '../shared/types'
@@ -58,7 +63,7 @@ function ensureOverlay(): BrowserWindow {
 
   win.webContents.once('did-finish-load', () => {
     overlayReady = true
-    win?.webContents.send('argus:overlay-kind', overlayKind)
+    win?.webContents.send('argus:overlay-kind', overlayKind, overlayRequested)
     if (overlayKind === 'draw') win?.webContents.send('argus:marks', marksShown)
     if (teachStepShown) win?.webContents.send('argus:teach-step', teachStepShown)
     if (overlayRequested && win && !win.isDestroyed()) win.showInactive()
@@ -90,18 +95,79 @@ function bringForward(overlay: BrowserWindow): void {
  * machine is being driven; Teach Mode is blue and says nothing will move on its
  * own - the difference matters, because only one of them takes the mouse.
  */
-export function showOverlay(kind: OverlayKind = 'agent'): void {
+export function showOverlay(kind: OverlayKind = 'agent', displayId?: number): void {
   const overlay = ensureOverlay()
   overlayKind = kind
   overlayRequested = true
-  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+  // A lesson names its display: the one the picture was taken of, which is not
+  // always where the pointer has got to since.
+  const display =
+    screen.getAllDisplays().find((one) => one.id === displayId) ??
+    screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
   origin = { x: display.bounds.x, y: display.bounds.y }
   scaleFactor = display.scaleFactor
   overlay.setBounds(display.bounds)
   if (overlayReady) {
-    overlay.webContents.send('argus:overlay-kind', kind)
+    // Between two parts of one task it goes for an instant. That is not an
+    // arrival, and must not be announced as one.
+    const fresh = !overlay.isVisible() && Date.now() - goneSince > STEPPED_OUT_MS
+    overlay.webContents.send('argus:overlay-kind', kind, fresh)
     bringForward(overlay)
   }
+}
+
+let goneSince = 0
+const STEPPED_OUT_MS = 1500
+
+/** Windows 10 version 2004: the first that can leave a window out of a picture. */
+const canCloak = process.platform === 'win32' && Number(release().split('.')[2]) >= 19041
+/** One frame for Windows to act on it, and one to spare. */
+const CLOAK_MS = 40
+let looking = 0
+
+/**
+ * Takes a picture of the screen without the overlay in it.
+ *
+ * It used to be hidden and shown again round every screenshot, so the frame and
+ * everything in it blinked at each step. This way it stays put for the person
+ * watching. Only for that moment, though: left on, it would be missing from
+ * their own screen recordings as well.
+ */
+export async function unseen<T>(look: () => Promise<T>): Promise<T> {
+  const overlay = win
+  if (!overlay || overlay.isDestroyed() || !overlay.isVisible()) return look()
+  looking++
+  try {
+    if (canCloak) {
+      overlay.setContentProtection(true)
+      await new Promise((resolve) => setTimeout(resolve, CLOAK_MS))
+    } else {
+      overlay.hide()
+    }
+    return await look()
+  } finally {
+    looking--
+    if (looking === 0 && !overlay.isDestroyed()) {
+      if (canCloak) overlay.setContentProtection(false)
+      else if (overlayRequested) bringForward(overlay)
+    }
+  }
+}
+
+const CHEER_MS = 2700
+
+/** A lesson was finished. Over the bar, and gone by itself. */
+export function cheer(): void {
+  const overlay = ensureOverlay()
+  if (!overlayReady || overlay.isVisible()) return
+  overlayKind = 'cheer'
+  overlayRequested = true
+  overlay.setBounds(screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds)
+  overlay.webContents.send('argus:overlay-kind', overlayKind, true)
+  bringForward(overlay)
+  setTimeout(() => {
+    if (overlayKind === 'cheer') hideOverlay()
+  }, CHEER_MS)
 }
 
 /** What is drawn now, kept for an overlay that is still loading its page. */
@@ -115,8 +181,10 @@ const MARKS_MS = 30_000
  *
  * The display is named rather than taken from the pointer: an answer takes a
  * moment, and by then the mouse may be on the other monitor.
+ *
+ * Returns where they are on the desktop, for the bar to keep off them.
  */
-export function showMarks(marks: PlacedMark[], displayId: number): void {
+export function showMarks(marks: PlacedMark[], displayId: number): Rect[] {
   const overlay = ensureOverlay()
   const display = screen.getAllDisplays().find((one) => one.id === displayId) ?? screen.getPrimaryDisplay()
   overlayKind = 'draw'
@@ -138,6 +206,12 @@ export function showMarks(marks: PlacedMark[], displayId: number): void {
   }
   if (marksTimer) clearTimeout(marksTimer)
   marksTimer = setTimeout(clearMarks, MARKS_MS)
+  return marksShown.map(({ x, y, width, height }) => ({
+    x: x + origin.x,
+    y: y + origin.y,
+    width,
+    height
+  }))
 }
 
 /** Rubs the drawing out. Leaves an agent or a lesson alone. */
@@ -145,6 +219,7 @@ export function clearMarks(): void {
   if (marksTimer) clearTimeout(marksTimer)
   marksTimer = null
   marksShown = null
+  if (overlayKind === 'cheer') hideOverlay()
   if (overlayKind !== 'draw') return
   if (overlayReady && win && !win.isDestroyed()) win.webContents.send('argus:marks', null)
   hideOverlay()
@@ -157,16 +232,52 @@ export function clearMarks(): void {
  */
 let teachStepShown: TeachStepEvent | null = null
 
-/** Places the ghost cursor and its caption. `target` is in physical pixels. */
-export function updateTeachStep(step: TeachStep, target: { x: number; y: number }): void {
-  teachStepShown = {
-    step,
-    x: target.x / scaleFactor - origin.x,
-    y: target.y / scaleFactor - origin.y
-  }
+/** Puts a step on screen. `aim` is in the physical pixels of the overlay's display. */
+export function updateTeachStep(step: TeachStep, aim: Aim, label: string): void {
+  teachStepShown = { step, label, sure: aim.sure, ...onOverlay(aim) }
   if (overlayReady && win && !win.isDestroyed()) {
     win.webContents.send('argus:teach-step', teachStepShown)
   }
+}
+
+function onOverlay({ point, box }: Pick<Aim, 'point' | 'box'>): Pick<TeachStepEvent, 'point' | 'box'> {
+  return {
+    point: point && { x: point.x / scaleFactor, y: point.y / scaleFactor },
+    box: box && {
+      x: box.x / scaleFactor,
+      y: box.y / scaleFactor,
+      width: box.width / scaleFactor,
+      height: box.height / scaleFactor
+    }
+  }
+}
+
+/** Keeps the light on something that has moved. Null when it cannot be seen. */
+export function moveTeachStep(aim: Aim | null): void {
+  if (!teachStepShown) return
+  const at = onOverlay(aim ?? { point: null, box: null })
+  teachStepShown = { ...teachStepShown, ...at }
+  teachNote({ kind: 'moved', ...at })
+}
+
+/** Something about the step on screen: letters typed, a miss, a hit. */
+export function teachNote(event: TeachNoteEvent): void {
+  if (overlayReady && win && !win.isDestroyed()) win.webContents.send('argus:teach-note', event)
+}
+
+/** What the lesson is pointing at, on the desktop, for the bar to keep off it. */
+export function teachTarget(): Rect | null {
+  const at = teachStepShown
+  if (!at) return null
+  const box = at.box ?? (at.point && { x: at.point.x - 20, y: at.point.y - 20, width: 40, height: 40 })
+  return box && { ...box, x: box.x + origin.x, y: box.y + origin.y }
+}
+
+/** Listens to the buttons on the lesson card. Returns the way to stop. */
+export function onTeachButton(handler: (button: TeachButton) => void): () => void {
+  const listener = (_event: unknown, button: TeachButton): void => handler(button)
+  ipcMain.on('argus:teach-button', listener)
+  return () => ipcMain.off('argus:teach-button', listener)
 }
 
 /** Takes the ghost cursor off screen - before a capture, and when the lesson ends. */
@@ -217,7 +328,10 @@ export function hideOverlay(): void {
   // over when it went.
   setOverlayInteractiveState(false)
   if (win && !win.isDestroyed()) win.setIgnoreMouseEvents(true, { forward: true })
-  if (win && !win.isDestroyed() && win.isVisible()) win.hide()
+  if (win && !win.isDestroyed() && win.isVisible()) {
+    win.hide()
+    goneSince = Date.now()
+  }
 }
 
 /** True while the frame is on screen - used to keep it out of screenshots. */

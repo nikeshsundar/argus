@@ -1,5 +1,5 @@
 import { desktopCapturer, screen } from 'electron'
-import type { CaptureInfo } from '../shared/types'
+import type { CaptureInfo, Glass } from '../shared/types'
 
 /**
  * Longest edge, in pixels, of the image actually sent to a model. Anything
@@ -22,6 +22,12 @@ const MODEL_MAX_EDGE = 1568
  */
 const JPEG_QUALITY = 90
 
+/**
+ * Width of the copy that shows through the bar. It is blurred until nothing in
+ * it can be read, so anything sharper would only be bytes.
+ */
+const GLASS_WIDTH = 160
+
 /** What the bytes in `Capture.model.image` actually are. */
 export const MODEL_IMAGE_MIME = 'image/jpeg'
 
@@ -29,8 +35,9 @@ export const MODEL_IMAGE_MIME = 'image/jpeg'
  * A screen capture held entirely in memory.
  *
  * Privacy rule for this project: the PNG buffer is never written to disk, never
- * logged, and is dropped as soon as the request that used it completes. Only
- * `info` (dimensions/timestamps) is ever handed to the renderer.
+ * logged, and is dropped as soon as the request that used it completes. The
+ * renderer only ever gets `info` (dimensions/timestamps) and `glass`, a copy
+ * too small to read, which the bar blurs into its own background.
  */
 export interface Capture {
   /** Downscaled JPEG that gets sent to the model - see `MODEL_IMAGE_MIME`. */
@@ -43,10 +50,17 @@ export interface Capture {
   /** Top-left of the captured display in desktop coordinates (multi-monitor). */
   origin: { x: number; y: number }
   info: CaptureInfo
+  /** What shows through the bar. Only made when a bar is about to open. */
+  glass?: Glass
+  /** The same moment at the size of `glance`, to compare a later one with. */
+  tiny: Uint8Array
 }
 
+/** Enough to see that something changed, and nothing about what. */
+const TINY = { width: 128, height: 80 }
+
 /** Captures the display the mouse cursor is currently on. */
-export async function captureActiveDisplay(): Promise<Capture> {
+export async function captureActiveDisplay(forBar = false): Promise<Capture> {
   const cursor = screen.getCursorScreenPoint()
   const display = screen.getDisplayNearestPoint(cursor)
 
@@ -90,11 +104,37 @@ export async function captureActiveDisplay(): Promise<Capture> {
     // return - the agent's coordinates have to land on physical pixels.
     scale: physical.width / modelSize.width,
     origin: { x: display.bounds.x, y: display.bounds.y },
+    tiny: image.resize({ ...TINY, quality: 'good' }).toBitmap(),
     info: {
       width: physical.width,
       height: physical.height,
       displayId: display.id,
       capturedAt: Date.now()
-    }
+    },
+    ...(forBar
+      ? {
+          glass: {
+            image: `data:image/jpeg;base64,${image.resize({ width: GLASS_WIDTH }).toJPEG(70).toString('base64')}`,
+            display: { ...display.bounds }
+          }
+        }
+      : {})
+  }
+}
+
+/** One display, too small to read, for comparing with another. Null if it could not be taken. */
+export async function glance(displayId: number): Promise<Uint8Array | null> {
+  try {
+    const sources = await desktopCapturer.getSources({
+      types: ['screen'],
+      // Taken a little larger and shrunk the same way `tiny` is, so that two
+      // pictures of one unchanged screen come out alike.
+      thumbnailSize: { width: TINY.width * 4, height: TINY.height * 4 },
+      fetchWindowIcons: false
+    })
+    const image = (sources.find((one) => one.display_id === String(displayId)) ?? sources[0])?.thumbnail
+    return image && !image.isEmpty() ? image.resize({ ...TINY, quality: 'good' }).toBitmap() : null
+  } catch {
+    return null
   }
 }

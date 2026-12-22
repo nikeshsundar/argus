@@ -1,11 +1,18 @@
-import { app, BrowserWindow, screen } from 'electron'
+import { app, BrowserWindow, ipcMain, screen } from 'electron'
 import { join } from 'node:path'
-import { anchorToCursor, fitsOnDisplay } from '../shared/anchor'
+import { fitsOnDisplay, restingSpot, stepAside, type Rect } from '../shared/anchor'
 import type { MemoryIndicator, OpenedEvent } from '../shared/types'
+import { rememberWindow, returnToWindow } from './activeWindow'
 import { isRecording, retentionMinutes } from './screenMemory'
 
-const WIDTH = 660
-const HEIGHT = 190
+/** The pill plus the room its shadow and glow need around it. */
+const WIDTH = 780
+const HEIGHT = 134
+/** That room: the margin of `.bar` in styles.css. */
+const MARGIN = { x: 30, top: 26, bottom: 44 }
+
+/** Longest to wait for the bar to redraw before showing it regardless. */
+const PAINT_MS = 160
 
 let win: BrowserWindow | null = null
 
@@ -44,6 +51,16 @@ export function createRequestBar(): BrowserWindow {
     lastPosition = { x, y }
   })
 
+  // The picture behind the glass belongs to the screen, not to the bar, so it
+  // has to slide the other way as the bar is dragged.
+  win.on('move', () => {
+    if (!win || win.isDestroyed()) return
+    const { x, y } = win.getBounds()
+    win.webContents.send('argus:moved', { x, y })
+  })
+
+  ipcMain.on('argus:painted', reveal)
+
   // The dev-server URL is honoured only in development. A packaged build always
   // loads its own bundled file, so a stray ELECTRON_RENDERER_URL in the
   // environment cannot point the renderer at a remote page.
@@ -60,10 +77,20 @@ export function createRequestBar(): BrowserWindow {
 let lastPosition: { x: number; y: number } | null = null
 
 /**
- * Height the content needed last time. Reopening at the default would show a
- * clipped bar until the renderer measured itself again.
+ * The size last asked for, which is not always the size read back: on a display
+ * scaled to 125% Windows rounds up. Setting a size that was read back would
+ * make the bar a little wider every time its answer grew.
  */
-let lastContentHeight = HEIGHT
+let size = { width: WIDTH, height: HEIGHT }
+
+/** The window as asked for, at the place it is now. */
+function place(bar: BrowserWindow): Rect {
+  const { x, y } = bar.getBounds()
+  return { x, y, ...size }
+}
+
+/** What Argus has drawn on the screen, which the bar must not sit on top of. */
+let drawn: Rect[] = []
 
 /** Moves the bar onto the display the cursor is on, then shows and focuses it. */
 export function showRequestBar(payload: OpenedEvent): void {
@@ -71,28 +98,35 @@ export function showRequestBar(payload: OpenedEvent): void {
 
   const cursor = screen.getCursorScreenPoint()
   const { workArea } = screen.getDisplayNearestPoint(cursor)
-  const panel = { width: WIDTH, height: lastContentHeight }
+  const width = Math.min(WIDTH, workArea.width)
+  // Always opened at its smallest: the page asks for the height it needs before
+  // it says it can be seen. A tall answer last time must not decide where the
+  // bar goes this time.
+  const panel = { width, height: HEIGHT }
 
   // A position the user chose by dragging outranks anything computed. Opening
   // somewhere else every time would be overriding them, which is worse than
   // never having anchored to the pointer in the first place.
   const parked = lastPosition !== null && fitsOnDisplay(lastPosition, panel, workArea)
 
-  // Otherwise: beside the pointer. You press the hotkey looking at the thing
-  // you are asking about, so that is where the answer should arrive - a fixed
-  // spot a quarter of the way down the screen costs a glance across the
-  // display and back on every single question.
-  const position = parked
-    ? lastPosition!
-    : anchorToCursor({ cursor, panel, bounds: workArea })
+  // Otherwise the same place every time, so it can be typed into without being
+  // looked for.
+  const position = parked ? lastPosition! : restingSpot(panel, workArea)
 
-  win.setBounds({
-    x: Math.round(position.x),
-    y: Math.round(position.y),
-    width: WIDTH,
-    height: lastContentHeight
-  })
+  stay()
+  drawn = []
+  clearInterval(gliding)
+  size = panel
+  win.setBounds({ x: Math.round(position.x), y: Math.round(position.y), ...size })
 
+  // A window comes back showing the last thing it drew, which here is the last
+  // answer. It stays see-through until the page says it has drawn the new one.
+  win.setOpacity(0)
+  clearTimeout(revealTimer)
+  revealTimer = setTimeout(reveal, PAINT_MS)
+
+  // Not when it is one of ours: that is not where they were working.
+  if (!win.isVisible() && !BrowserWindow.getFocusedWindow()) rememberWindow()
   win.showInactive()
   // Above any other pinned window, which "always on top" does not promise.
   win.moveTop()
@@ -100,7 +134,19 @@ export function showRequestBar(payload: OpenedEvent): void {
   // The recording indicator is attached here rather than by each caller, so
   // there is no way to open the bar without it: a screen recorder that is only
   // sometimes advertised is worse than one that never is.
-  win.webContents.send('argus:opened', { ...payload, memory: memoryIndicator() })
+  const at = win.getBounds()
+  win.webContents.send('argus:opened', {
+    ...payload,
+    at: { x: at.x, y: at.y },
+    memory: memoryIndicator()
+  })
+}
+
+let revealTimer: NodeJS.Timeout | undefined
+
+function reveal(): void {
+  clearTimeout(revealTimer)
+  if (win && !win.isDestroyed()) win.setOpacity(1)
 }
 
 /**
@@ -110,23 +156,108 @@ export function showRequestBar(payload: OpenedEvent): void {
 export function resizeRequestBar(contentHeight: number): void {
   if (!win || win.isDestroyed()) return
 
-  const { bounds } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
-  const maxHeight = Math.round(bounds.height * 0.85)
+  const current = place(win)
+  const { workArea } = screen.getDisplayMatching(current)
+  const maxHeight = Math.round(workArea.height * 0.85)
   const height = Math.min(Math.max(Math.round(contentHeight), HEIGHT), maxHeight)
-  lastContentHeight = height
-
-  const current = win.getBounds()
   if (current.height === height) return
-  win.setBounds({ ...current, height })
+
+  // Dragged low, an answer would grow off the bottom of the screen. Lift the
+  // bar just enough to keep it on.
+  const lowest = workArea.y + workArea.height - height
+  const next = { ...current, y: Math.max(workArea.y, Math.min(current.y, lowest)), height }
+  size = { width: current.width, height }
+  clearInterval(gliding)
+  win.setBounds({ ...next, ...clearSpot(next) })
 }
 
-export function hideRequestBar(): void {
+/**
+ * Moves the bar off anything Argus has drawn, and keeps it off as the answer
+ * grows. An empty list lets it be anywhere again; it does not move it back.
+ */
+export function keepBarClearOf(marks: Rect[]): void {
+  drawn = marks
   if (!win || win.isDestroyed() || !win.isVisible()) return
+  const from = place(win)
+  const to = clearSpot(from)
+  if (to.x === from.x && to.y === from.y) return
+
+  // Slid rather than jumped: it is being read, and has to be followed.
+  const began = Date.now()
+  clearInterval(gliding)
+  gliding = setInterval(() => {
+    const part = Math.min(1, (Date.now() - began) / SLIDE_MS)
+    if (part === 1 || !win || win.isDestroyed()) clearInterval(gliding)
+    if (!win || win.isDestroyed()) return
+    const eased = 1 - (1 - part) ** 3
+    win.setBounds({
+      ...from,
+      x: Math.round(from.x + (to.x - from.x) * eased),
+      y: Math.round(from.y + (to.y - from.y) * eased)
+    })
+  }, 12)
+}
+
+const SLIDE_MS = 260
+let gliding: NodeJS.Timeout | undefined
+
+/** Measured from the bar that can be seen, not from the window's blank margins. */
+function clearSpot(bounds: Rect): { x: number; y: number } {
+  if (drawn.length === 0) return { x: bounds.x, y: bounds.y }
+  const { workArea } = screen.getDisplayMatching(bounds)
+  const at = stepAside(
+    {
+      x: bounds.x + MARGIN.x,
+      y: bounds.y + MARGIN.top,
+      width: bounds.width - MARGIN.x * 2,
+      height: bounds.height - MARGIN.top - MARGIN.bottom
+    },
+    drawn,
+    workArea
+  )
+  return { x: Math.round(at.x - MARGIN.x), y: Math.round(at.y - MARGIN.top) }
+}
+
+/** Long enough to see where it went, and over before it is in the way. */
+const LEAVE_MS = 150
+let leaving: NodeJS.Timeout | undefined
+
+/**
+ * Closes the bar for someone who asked for it to go: it folds away.
+ *
+ * It counts as gone from the first moment. The keyboard is back where it was
+ * and clicks go through, so nothing has to wait for the end of an animation.
+ */
+export function dismissRequestBar(): void {
+  if (!win || win.isDestroyed() || !win.isVisible() || leaving) return
+  const hadKeyboard = win.isFocused()
+  win.setIgnoreMouseEvents(true)
+  win.webContents.send('argus:leaving')
+  leaving = setTimeout(hideRequestBar, LEAVE_MS)
+  if (hadKeyboard) void returnToWindow()
+}
+
+/** Closes the bar this instant, for when the next thing is a picture of the screen. */
+export function hideRequestBar(): void {
+  if (!win || win.isDestroyed()) return
+  stay()
+  if (!win.isVisible()) return
+  // Someone who clicked into another window has already chosen where to be.
+  const hadKeyboard = win.isFocused()
   win.hide()
+  if (hadKeyboard) void returnToWindow()
 }
 
 export function isRequestBarVisible(): boolean {
-  return Boolean(win && !win.isDestroyed() && win.isVisible())
+  return Boolean(win && !win.isDestroyed() && win.isVisible() && !leaving)
+}
+
+/** Takes back a goodbye that is still being said. */
+function stay(): void {
+  if (!leaving) return
+  clearTimeout(leaving)
+  leaving = undefined
+  win?.setIgnoreMouseEvents(false)
 }
 
 export function getRequestBar(): BrowserWindow | null {

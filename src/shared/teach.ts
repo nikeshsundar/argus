@@ -7,28 +7,58 @@
  * real UI and waits.
  */
 
-/** What the learner has to do at a step, which decides the prompt under it. */
-export type TeachAction = 'click' | 'type' | 'look'
+/** What the learner has to do at a step. It decides what counts as done. */
+export type TeachAction =
+  | 'click'
+  | 'double_click'
+  | 'right_click'
+  | 'type'
+  | 'keys'
+  | 'scroll'
+  | 'look'
 
-/** One step of a guided lesson. Coordinates use the same 0-1000 grid as agent actions. */
+export const TEACH_ACTIONS: readonly TeachAction[] = [
+  'click',
+  'double_click',
+  'right_click',
+  'type',
+  'keys',
+  'scroll',
+  'look'
+]
+
+/** One step of a guided lesson, as the model gives it. */
 export interface TeachStep {
-  x: number
-  y: number
+  /** On the same 0-1000 grid as agent actions. Left out when nothing is pointed at. */
+  x?: number
+  y?: number
   /** Short imperative - "Click New repository". */
   title: string
   /** One or two sentences on what this does and why. */
   detail: string
   action: TeachAction
+  /** Its number in the list of real controls the model was given. */
+  control?: number
   /** The words on the control, so the ghost can land on the real one exactly. */
   target?: string
-  /** 1-based, for "Step 3" in the caption. */
-  index: number
+  /** Exactly what to type. Left out when it is the learner's own choice. */
+  text?: string
+  /** Whether typing it ends with Enter. */
+  submit?: boolean
+  /** Shortcuts to press, in order: ["Win+R"]. */
+  keys?: string[]
+  /** Which part of the lesson plan this belongs to, from 1. */
+  stage?: number
 }
 
-/** A finished lesson, or one the learner stopped. */
+/** How a lesson ended. */
 export interface TeachResult {
   ok: boolean
   summary: string
+  /** What they did, in order: the notes they can do it again from. */
+  steps: string[]
+  /** Ended on purpose. Nothing is owed to someone who has just said stop. */
+  stopped: boolean
 }
 
 /**
@@ -62,14 +92,23 @@ export function parseTeachRequest(text: string): { teach: boolean; topic: string
   return { teach: true, topic }
 }
 
-/** The line under the caption telling the learner how to move on. */
-export function advanceHint(action: TeachAction): string {
-  switch (action) {
+/** The line on the card saying what Argus is waiting for. */
+export function advanceHint(step: Pick<TeachStep, 'action' | 'submit' | 'text'>): string {
+  switch (step.action) {
     case 'click':
-      return 'Click it — or press Space if you already have'
+      return 'Click it, I am watching'
+    case 'double_click':
+      return 'Double-click it, I am watching'
+    case 'right_click':
+      return 'Right-click it, I am watching'
     case 'type':
-      return 'Type it, then press Space'
+      if (step.submit) return 'Type it, then press Enter'
+      return step.text ? 'Type it, I will notice' : 'Type it, then pause'
+    case 'keys':
+      return 'Press it, I am watching'
+    case 'scroll':
+      return 'Scroll, I am watching'
     case 'look':
-      return 'Press Space to continue'
+      return 'Tap Ctrl when you have seen it'
   }
 }

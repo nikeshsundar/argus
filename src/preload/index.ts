@@ -9,6 +9,8 @@ import type {
   OpenedEvent,
   PlacedMark,
   SubmitResult,
+  TeachButton,
+  TeachNoteEvent,
   TeachStepEvent,
   ThreadSummary,
   TodoItem,
@@ -45,6 +47,17 @@ const api = {
 
   /** Sends recorded speech for transcription and resolves with the text. */
   transcribe: (wav: ArrayBuffer): Promise<string> => ipcRenderer.invoke('argus:transcribe', wav),
+
+  /** Tells the main process the bar has drawn itself afresh and can be seen. */
+  painted: (): void => ipcRenderer.send('argus:painted'),
+
+  /** Fires as the bar is dragged, with its window's new top-left. */
+  onMoved: (callback: (at: { x: number; y: number }) => void): (() => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, at: { x: number; y: number }): void =>
+      callback(at)
+    ipcRenderer.on('argus:moved', listener)
+    return () => ipcRenderer.off('argus:moved', listener)
+  },
 
   /** Dismisses the bar. */
   hide: (): void => ipcRenderer.send('argus:hide'),
@@ -98,9 +111,20 @@ const api = {
     return () => ipcRenderer.off('argus:agent-cursor', listener)
   },
 
-  /** Fires when the overlay switches between driving and teaching. */
-  onOverlayKind: (callback: (kind: OverlayKind) => void): (() => void) => {
-    const listener = (_event: Electron.IpcRendererEvent, kind: OverlayKind): void => callback(kind)
+  /** Fires when the bar has been dismissed, a moment before it is gone. */
+  onLeaving: (callback: () => void): (() => void) => {
+    const listener = (): void => callback()
+    ipcRenderer.on('argus:leaving', listener)
+    return () => ipcRenderer.off('argus:leaving', listener)
+  },
+
+  /**
+   * Fires when the overlay switches between driving and teaching. `fresh` when
+   * it was not on screen before, and so has an entrance to make.
+   */
+  onOverlayKind: (callback: (kind: OverlayKind, fresh: boolean) => void): (() => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, kind: OverlayKind, fresh = false): void =>
+      callback(kind, fresh)
     ipcRenderer.on('argus:overlay-kind', listener)
     return () => ipcRenderer.off('argus:overlay-kind', listener)
   },
@@ -146,7 +170,17 @@ const api = {
   setOverlayInteractive: (interactive: boolean): void =>
     ipcRenderer.send('argus:overlay-interactive', interactive),
 
-  /** Fires with each Teach Mode step, or null to clear the ghost cursor. */
+  /** Fires while a step is on screen: letters typed, a wrong click, a right one. */
+  onTeachNote: (callback: (event: TeachNoteEvent) => void): (() => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: TeachNoteEvent): void => callback(payload)
+    ipcRenderer.on('argus:teach-note', listener)
+    return () => ipcRenderer.off('argus:teach-note', listener)
+  },
+
+  /** A button on the lesson card was pressed. */
+  teachButton: (button: TeachButton): void => ipcRenderer.send('argus:teach-button', button),
+
+  /** Fires with each Teach Mode step, or null to take it off the screen. */
   onTeachStep: (callback: (event: TeachStepEvent | null) => void): (() => void) => {
     const listener = (_event: Electron.IpcRendererEvent, payload: TeachStepEvent | null): void =>
       callback(payload)

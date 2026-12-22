@@ -1,8 +1,11 @@
+import type { Mode } from '../../shared/types'
+
 /**
- * One row in the command palette.
+ * One row under the bar.
  *
- * The palette is only reachable by typing "/" - the bar itself stays a bare
- * input, so nothing floats over the screen the user is asking about.
+ * Commands appear by typing "/", and the ways to handle a request appear as it
+ * is typed. An empty bar has no rows: it stays one line, so it covers as little
+ * as possible of the screen the user is asking about.
  */
 export interface Option {
   id: string
@@ -12,6 +15,8 @@ export interface Option {
   insert: string
   /** Submit immediately instead of waiting for an argument. */
   immediate?: boolean
+  /** Send it in this mode, whatever the wording looks like. */
+  mode?: Mode
 }
 
 export const OPTIONS: Option[] = [

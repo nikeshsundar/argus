@@ -80,10 +80,12 @@ export function createTeachProvider(): ReturnType<typeof createGeminiTeachProvid
     )
   }
 
+  // The careful model first, unlike Agent Mode. A person reading a step does not
+  // notice another second, and does notice being pointed at the wrong thing.
   return createGeminiTeachProvider({
     apiKey: geminiKey,
-    model: settings.agentModel,
-    fallbackModels: [settings.geminiModel, ...OVERLOAD_FALLBACKS]
+    model: settings.geminiModel,
+    fallbackModels: [settings.agentModel, ...OVERLOAD_FALLBACKS]
   })
 }
 

@@ -1,68 +1,115 @@
 /*
- * Design tokens.
+ * The bar: one pane of dark (or light) glass in the upper middle of the screen,
+ * lit red from behind.
  *
- * The bar is a physical object: a near-white plate lit from above, sitting on
- * top of whatever the user was doing. Depth comes from one rule rather than a
- * shade picked per control - an outer drop shadow for the lift, and an inset
- * white highlight along the top edge for the gloss. Every raised surface uses
- * the same pair, so nothing has to invent its own.
+ * Three ideas hold it together.
  *
- * Red is the brand, and it is also the signal. Intensity carries the
- * difference: a soft red tint for talk, where Argus only looks, and a solid
- * red plate for agent, where it has the keyboard. Teach stays blue - it points
- * rather than acts, and must not be mistaken for either.
+ * Glass. A window cannot blur what is behind it, but Argus has just taken a
+ * picture of exactly that. A copy too small to read is stretched over the
+ * screen's own rectangle, blurred, and tinted - so the bar takes its colour
+ * from whatever it is lying on.
+ *
+ * Red light. Still while idle, sweeping round once on opening, and circling for
+ * as long as Argus is listening or working. Movement means it is busy.
+ *
+ * Solid red is reserved. The one filled red plate is the mode that takes the
+ * mouse, and a live microphone. Teach stays blue: it points rather than acts,
+ * and must not be mistaken for either.
  */
+@property --spin {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+/* How far the bar is still rolled up: 1 is only the eye, 0 is all of it. One
+   number for the pane and the eye both. Each with an animation of its own, they
+   ran on different clocks, and the eye arrived ahead of the glass. */
+@property --rolled {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
 :root {
-  /* Surfaces. The bar itself is translucent; everything on it is opaque. */
-  --bar: rgba(250, 250, 251, 0.86);
-  --surface-1: rgba(0, 0, 0, 0.028);
-  --surface-2: rgba(0, 0, 0, 0.055);
-  --surface-3: rgba(0, 0, 0, 0.085);
-  --gloss: linear-gradient(#fff 0%, #e7e7e7 42%, #fbfbfb 100%);
+  color-scheme: light dark;
 
-  --border: rgba(0, 0, 0, 0.12);
-  --border-strong: rgba(0, 0, 0, 0.22);
-  --hi: rgba(255, 255, 255, 0.8);
+  --tint: rgba(253, 251, 251, 0.78);
+  --solid: #fbf9f9;
+  /* Lifted before it is tinted, or dark windows turn the pane a muddy grey. */
+  --view: blur(30px) saturate(1.5) brightness(1.25) contrast(0.55) brightness(1.35);
 
-  /* Text, in three weights of attention. */
-  --text: #000000;
-  --muted: #626262;
-  --faint: #9a9a9e;
+  --text: #0c0a0a;
+  --muted: #5d5757;
+  --faint: #857d7d;
+  --line: rgba(20, 0, 0, 0.1);
+  --edge: rgba(20, 0, 0, 0.14);
+  --lit: rgba(255, 255, 255, 0.95);
+  --fill: rgba(30, 0, 0, 0.055);
+  --fill-2: rgba(30, 0, 0, 0.1);
+  --shade: 0 16px 34px -6px rgba(40, 0, 0, 0.34), 0 3px 10px rgba(40, 0, 0, 0.16);
+  --rest-glow: 0 0 26px rgba(228, 35, 28, 0.13);
 
-  /* Modes. */
-  --talk: #c4160f;
-  --talk-soft: rgba(228, 35, 28, 0.1);
-  --agent: #e4231c;
-  --agent-deep: #b8140e;
-  --agent-gloss: linear-gradient(#ff7d72 0%, #e4231c 44%, #cc1810 100%);
-  --teach: #1668d6;
-  --teach-soft: rgba(22, 104, 214, 0.11);
-  --danger: #c4160f;
+  --red: #e4231c;
+  --red-text: #c4160f;
+  --red-deep: #b8140e;
+  --red-gloss: linear-gradient(#ff7d72 0%, #e4231c 46%, #cc1810 100%);
+  --red-soft: rgba(228, 35, 28, 0.1);
+  --red-line: rgba(228, 35, 28, 0.26);
+  --blue: #1668d6;
+  --blue-soft: rgba(22, 104, 214, 0.12);
+  --blue-line: rgba(22, 104, 214, 0.3);
 
-  /*
-   * State layers, after Material Design 3: one translucent overlay at a fixed
-   * opacity rather than a bespoke colour per control. Contrast on the light
-   * bar was checked for each - --muted is 6.4:1 against it and --faint is
-   * 2.9:1, so --faint is only used for text that is decoration rather than
-   * information.
-   */
-  --state-hover: 0.055;
-  --state-press: 0.09;
+  --eye-white: #fff;
+  --pupil: #140404;
+  --lid: rgba(20, 0, 0, 0.62);
 
-  /* Elevation, in two steps. */
-  --sh-1: 0 2px 2px rgba(0, 0, 0, 0.12), inset 0 1px 1px var(--hi);
-  --sh-2: 0 4px 12px rgba(0, 0, 0, 0.08), inset 0 1px 1px var(--hi);
-
-  /* Motion. Fast for feedback, normal for change, slow for arrival. */
   --fast: 120ms;
-  --normal: 220ms;
-  --slow: 380ms;
-
-  --radius: 20px;
+  --ease: cubic-bezier(0.2, 0.85, 0.25, 1);
+  /* Two springs, the same as in motion.ts: one for panels, one for small things. */
+  --spring: linear(0, 0.046, 0.154, 0.29, 0.432, 0.564, 0.68, 0.777, 0.853, 0.911, 0.953, 0.982, 1.001, 1.012, 1.018, 1.02, 1.019, 1.017, 1.015, 1.012, 1.009, 1.007, 1.005, 1.003, 1.002, 1.001, 1);
+  --pop: linear(0, 0.097, 0.32, 0.58, 0.816, 0.996, 1.107, 1.157, 1.159, 1.132, 1.092, 1.05, 1.015, 0.991, 0.978, 0.973, 0.976, 0.981, 0.988, 0.995, 1, 1.003, 1.004, 1);
+  /* From each end of the bar to the 82px round its middle that the eye fills. */
+  --to-middle: calc((100vw - 60px - 82px) / 2);
+  --radius: 30px;
 
   --font:
-    'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    'Segoe UI Variable Text', 'Segoe UI', 'Nirmala UI', system-ui, sans-serif;
+  --font-display:
+    'Segoe UI Variable Display', 'Segoe UI', 'Nirmala UI', system-ui, sans-serif;
   --font-mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --tint: rgba(22, 13, 14, 0.66);
+    --solid: #1a1213;
+    /* Darkened before it is tinted, so white text holds over a white page. */
+    --view: blur(30px) saturate(1.9) brightness(0.52);
+
+    --text: #fbf5f5;
+    --muted: #b9adad;
+    --faint: #958989;
+    --line: rgba(255, 235, 235, 0.09);
+    --edge: rgba(255, 235, 235, 0.16);
+    --lit: rgba(255, 235, 235, 0.24);
+    --fill: rgba(255, 235, 235, 0.075);
+    --fill-2: rgba(255, 235, 235, 0.14);
+    --shade: 0 16px 36px -6px rgba(0, 0, 0, 0.66), 0 3px 10px rgba(0, 0, 0, 0.4);
+    --rest-glow: 0 0 30px rgba(255, 52, 42, 0.2);
+
+    --red: #ff4539;
+    --red-text: #ff8379;
+    --red-gloss: linear-gradient(#ff8076 0%, #ea2b20 46%, #c4170e 100%);
+    --red-soft: rgba(255, 69, 57, 0.17);
+    --red-line: rgba(255, 96, 84, 0.36);
+    --blue: #7cb2ff;
+    --blue-soft: rgba(84, 150, 255, 0.18);
+    --blue-line: rgba(110, 168, 255, 0.36);
+
+    --eye-white: rgba(255, 246, 245, 0.95);
+    --lid: rgba(255, 240, 240, 0.75);
+  }
 }
 
 * {
@@ -80,180 +127,452 @@ body {
   user-select: none;
 }
 
+button {
+  font-family: inherit;
+}
+
 .bar {
-  margin: 14px;
-  padding: 16px 18px 12px;
-  border: 1px solid var(--border);
+  position: relative;
+  isolation: isolate;
+  margin: 26px 30px 44px;
   border-radius: var(--radius);
-  background: var(--bar);
-  backdrop-filter: blur(28px) saturate(180%);
-  box-shadow:
-    0 24px 60px rgba(0, 0, 0, 0.28),
-    0 2px 8px rgba(0, 0, 0, 0.14),
-    inset 0 1px 1px rgba(255, 255, 255, 0.9),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+  box-shadow: var(--shade), var(--rest-glow);
   color: var(--text);
   letter-spacing: -0.011em;
 }
 
+/*
+ * The arrival. An eye opens in the middle of the screen, and the bar unrolls
+ * from behind it. Everything can be typed into from the first frame: this is
+ * something to look at, never something to wait for.
+ */
+.bar[data-opening='true'] {
+  animation:
+    unroll 540ms var(--spring) backwards,
+    lift 420ms 90ms ease-out backwards;
+}
+
+@keyframes unroll {
+  from {
+    --rolled: 1;
+  }
+}
+
+@keyframes lift {
+  from {
+    box-shadow: 0 0 0 transparent;
+  }
+}
+
+.bar[data-opening='true'] .glass,
+.bar[data-leaving='true'] .glass {
+  clip-path: inset(
+    0 calc(var(--to-middle) * var(--rolled)) calc((100% - 64px) * var(--rolled)) round 32px
+  );
+}
+
+.bar[data-opening='true'] .eye,
+.bar[data-leaving='true'] .eye {
+  transform: translateX(calc(var(--to-middle) * var(--rolled))) scale(calc(1 + 0.12 * var(--rolled)));
+}
+
+.bar[data-opening='true'] #input {
+  animation: slide-in 300ms 150ms var(--ease) backwards;
+}
+
+.bar[data-opening='true'] .tool,
+.bar[data-opening='true'] .rec {
+  animation: tool-in 420ms 210ms var(--pop) backwards;
+}
+
+.bar[data-opening='true'] .mic {
+  animation-delay: 250ms;
+}
+
+.bar[data-opening='true'] .close {
+  animation-delay: 290ms;
+}
+
+.bar[data-opening='true'] .body-in {
+  animation: slide-in 300ms 220ms var(--ease) backwards;
+}
+
+@keyframes slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(-18px);
+  }
+}
+
+@keyframes tool-in {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+
+/* And back into the eye, which closes. Quick: nobody waits to see it go. */
+.bar[data-leaving='true'] {
+  box-shadow: none;
+  transition: box-shadow 90ms ease;
+  animation:
+    roll-up 140ms cubic-bezier(0.5, 0, 0.8, 0.4) forwards,
+    gone 60ms 90ms ease-in forwards;
+}
+
+.bar[data-leaving='true'] .lids {
+  animation: shut-eye 110ms 30ms ease-in forwards;
+}
+
+.bar[data-leaving='true'] .row > :not(.eye),
+.bar[data-leaving='true'] .body-in,
+.bar[data-leaving='true'] .ring,
+.bar[data-leaving='true'] .glow {
+  opacity: 0;
+  transition: opacity 50ms ease;
+  animation: none;
+}
+
+@keyframes roll-up {
+  to {
+    --rolled: 1;
+  }
+}
+
+@keyframes shut-eye {
+  to {
+    transform: scaleY(0.05);
+  }
+}
+
+@keyframes gone {
+  to {
+    opacity: 0;
+  }
+}
+
+/* A shake of the head. */
+.bar[data-mood='oops'] {
+  animation: refuse 420ms ease-in-out;
+}
+
+@keyframes refuse {
+  20%,
+  60% {
+    transform: translateX(-6px);
+  }
+  40%,
+  80% {
+    transform: translateX(6px);
+  }
+}
+
+/* ---- Glass and light ----------------------------------------------------- */
+
+.glass {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  border-radius: inherit;
+  background: var(--solid);
+}
+
+/* Sized and placed by script to line up with the real screen underneath. */
+.glass-view {
+  position: absolute;
+  background-size: 100% 100%;
+  filter: var(--view);
+}
+
+/* Reading: a band of light goes over the pane, the way a scanner does. */
+.glass::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(
+    100deg,
+    transparent 34%,
+    rgba(255, 96, 84, 0.13) 46%,
+    rgba(255, 170, 162, 0.2) 50%,
+    rgba(255, 96, 84, 0.13) 54%,
+    transparent 66%
+  );
+  opacity: 0;
+  transform: translateX(-70%);
+  transition: opacity 300ms ease;
+}
+
+.bar[data-busy='true'] .glass::before {
+  opacity: 1;
+  animation: read 2.1s ease-in-out infinite;
+}
+
+@keyframes read {
+  to {
+    transform: translateX(70%);
+  }
+}
+
+/* The tint, and the lit top edge that makes it read as a pane. */
+.glass::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background:
+    radial-gradient(90% 120px at 50% 0%, rgba(255, 90, 78, 0.1), transparent),
+    var(--tint);
+  box-shadow:
+    inset 0 1px 0 var(--lit),
+    inset 0 0 0 1px var(--edge);
+}
+
+.glow,
+.ring {
+  position: absolute;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--spin),
+    transparent 0deg 150deg,
+    rgba(255, 69, 57, 0.25) 200deg,
+    #ff3a2e 280deg,
+    #ff9d93 318deg,
+    #ff3a2e 334deg,
+    transparent 352deg
+  );
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 420ms ease;
+}
+
+.glow {
+  inset: -2px;
+  z-index: -2;
+  filter: blur(13px);
+}
+
+/* Only the border of the box is kept: the middle is masked away. */
+.ring {
+  inset: 0;
+  padding: 1.5px;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}
+
+/* Once round on arrival, then dark. */
+.bar[data-opening='true'] .glow,
+.bar[data-opening='true'] .ring {
+  animation: sweep 1000ms 100ms cubic-bezier(0.3, 0.1, 0.25, 1) backwards;
+}
+
+@keyframes sweep {
+  0%,
+  8% {
+    --spin: -120deg;
+    opacity: 0;
+  }
+  22% {
+    opacity: 1;
+  }
+  70% {
+    opacity: 0.85;
+  }
+  100% {
+    --spin: 300deg;
+    opacity: 0;
+  }
+}
+
+.bar[data-busy='true'] .glow,
+.bar[data-busy='true'] .ring,
+.bar[data-listening='true'] .glow,
+.bar[data-listening='true'] .ring {
+  opacity: 1;
+  animation: circle 2.6s linear infinite;
+}
+
+.bar[data-listening='true'] .glow {
+  opacity: calc(0.55 + var(--level, 0) * 0.45);
+}
+
+@keyframes circle {
+  to {
+    --spin: 360deg;
+  }
+}
+
+/* ---- The pill ------------------------------------------------------------ */
+
 .row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
+  height: 64px;
+  padding: 0 14px 0 18px;
 }
 
-/* The only draggable surface, so clicks and text selection behave normally
-   everywhere else. */
-.grip {
+/* The eye is also the handle: the only draggable surface, so clicks and text
+   selection behave normally everywhere else. */
+.eye {
   flex: none;
-  width: 14px;
-  height: 22px;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  margin-right: 4px;
   cursor: grab;
-  background-image: radial-gradient(circle, var(--faint) 1px, transparent 1px);
-  background-size: 5px 6px;
-  opacity: 0.7;
   -webkit-app-region: drag;
 }
 
-.grip:hover {
-  opacity: 1;
+.white {
+  fill: var(--eye-white);
 }
 
-/* A button, not a label: this is how the user switches between asking and acting. */
-.chip {
-  flex: none;
-  padding: 5px 12px;
-  border: 1px solid transparent;
-  border-radius: 999px;
-  font-family: inherit;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: -0.005em;
-  cursor: pointer;
-  transition:
-    color var(--fast) ease,
-    background var(--fast) ease,
-    border-color var(--fast) ease,
-    box-shadow var(--fast) ease;
+.pupil {
+  fill: var(--pupil);
 }
 
-.chip:hover,
-.chip:focus-visible {
-  border-color: currentColor;
-  outline: none;
+.lid-line {
+  fill: none;
+  stroke: var(--lid);
+  stroke-width: 1.7;
 }
 
-.chip:active {
-  transform: scale(0.96);
+.lids {
+  transform-origin: 24px 16px;
+  animation: blink 6.5s 2.6s infinite;
 }
 
-/* Asking only. A tint, not a plate: nothing on the machine is being touched. */
-.chip[data-mode='talk'] {
-  color: var(--talk);
-  background: var(--talk-soft);
-  border-color: rgba(228, 35, 28, 0.22);
+/* It opens its eye when it is asked. */
+.bar[data-opening='true'] .lids {
+  animation: open-eye 460ms 40ms var(--pop) backwards;
 }
 
-/*
- * Acting. The one control in the bar that is a solid red plate, because it is
- * the one mode that can move the mouse. It has to outrank everything else on
- * the bar at a glance.
- */
-.chip[data-mode='agent'] {
-  color: #fff;
-  background: var(--agent-gloss);
-  border-color: var(--agent-deep);
-  box-shadow: var(--sh-1);
+@keyframes open-eye {
+  from {
+    transform: scaleY(0.05);
+  }
 }
 
-/* Blue, matching the ghost cursor a lesson draws on screen. */
-.chip[data-mode='teach'] {
-  color: var(--teach);
-  background: var(--teach-soft);
-  border-color: rgba(22, 104, 214, 0.24);
+@keyframes blink {
+  0%,
+  94%,
+  100% {
+    transform: none;
+  }
+  97% {
+    transform: scaleY(0.06);
+  }
 }
 
-/* The footer says Esc closes the bar. Over a running task it stops the task. */
-.bar[data-steering='true'] .hints {
-  display: none;
+/* It looks pleased, for a moment, or it does not. */
+.bar[data-mood='ok'] .lids {
+  animation: wink 620ms ease-in-out;
 }
 
-/* A change to a task already running: the agent's colour, but only its edge. */
-.chip[data-mode='steer'] {
-  color: var(--agent-deep);
-  background: var(--talk-soft);
-  border-color: var(--agent-deep);
+.bar[data-mood='oops'] .lids {
+  animation: frown 900ms ease-in-out;
 }
 
-/* Neutral: a background job touches nothing on the machine. */
-.chip[data-mode='background'] {
-  color: var(--text);
-  background: rgba(0, 0, 0, 0.05);
-  border-color: rgba(0, 0, 0, 0.16);
+@keyframes wink {
+  18%,
+  58% {
+    transform: scaleY(0.1);
+  }
+  38%,
+  100% {
+    transform: none;
+  }
+}
+
+@keyframes frown {
+  20%,
+  75% {
+    transform: scaleY(0.5);
+  }
+}
+
+/* Follows the pointer, and now and then glances off by itself. */
+.glance {
+  transform: translate(var(--glance-x, 0), var(--glance-y, 0));
+  transition: transform 160ms ease-out;
+  animation: wander 12s 4s infinite;
+}
+
+.bar[data-busy='true'] .glance,
+.bar[data-listening='true'] .glance {
+  transform: none;
+  animation: none;
+}
+
+@keyframes wander {
+  0%,
+  40%,
+  52%,
+  76%,
+  100% {
+    translate: none;
+  }
+  42%,
+  50% {
+    translate: -5px 1px;
+  }
+  78%,
+  84% {
+    translate: 4px -2px;
+  }
+}
+
+/* Follows the words being typed. */
+.look {
+  transform: translateX(var(--look, 0px));
+  transition: transform 220ms var(--ease);
+}
+
+/* Reading the screen. */
+.bar[data-busy='true'] .look {
+  animation: scan 2.1s ease-in-out infinite;
+}
+
+@keyframes scan {
+  0%,
+  100% {
+    transform: translateX(-8px);
+  }
+  25% {
+    transform: translate(1px, -2px);
+  }
+  50% {
+    transform: translateX(8px);
+  }
+  75% {
+    transform: translate(-1px, 2px);
+  }
+}
+
+/* Widens with the voice it is hearing. */
+.bar[data-listening='true'] .look {
+  transform: scale(calc(0.92 + var(--level, 0) * 0.3));
+  transform-origin: 24px 16px;
+  transition: transform 90ms linear;
 }
 
 #input {
   flex: 1;
   min-width: 0;
+  height: 100%;
   border: none;
   outline: none;
   background: transparent;
   color: var(--text);
-  font-family: inherit;
-  font-size: 19px;
-  letter-spacing: -0.02em;
-  -webkit-user-select: text;
-  user-select: text;
-  -webkit-app-region: no-drag;
-}
-
-.close {
-  flex: none;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border: none;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 18px;
-  line-height: 1;
-  cursor: pointer;
-  -webkit-app-region: no-drag;
-}
-
-.close:hover {
-  background: var(--surface-3);
-  color: var(--text);
-}
-
-.thread {
-  /* Deliberately a fixed height, not vh: the window resizes to fit its
-     content, so a viewport-relative cap feeds back into its own input. */
-  max-height: 260px;
-  overflow-y: auto;
-  -webkit-app-region: no-drag;
-}
-
-.thread:empty {
-  display: none;
-}
-
-.turn {
-  margin-top: 14px;
-}
-
-.turn-q {
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.turn-a {
-  margin-top: 4px;
-  color: var(--text);
-  font-size: 13px;
-  line-height: 1.5;
-  white-space: pre-wrap;
+  caret-color: var(--red);
+  font-family: var(--font-display);
+  font-size: 23px;
+  font-weight: 400;
+  letter-spacing: -0.022em;
   -webkit-user-select: text;
   user-select: text;
 }
@@ -266,252 +585,628 @@ body {
   color: var(--muted);
 }
 
-.status {
-  margin-top: 14px;
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.5;
-  white-space: pre-wrap;
-  -webkit-user-select: text;
-  user-select: text;
-  -webkit-app-region: no-drag;
+#input::selection {
+  background: rgba(228, 35, 28, 0.32);
 }
 
-.status[data-state='error'] {
-  color: var(--danger);
+/* A button, not a label: this is how to switch between asking and acting. It
+   appears with the first word, because until then there is nothing to say. */
+.chip {
+  flex: none;
+  height: 28px;
+  padding: 0 13px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+  transition:
+    color 220ms ease,
+    background 220ms ease,
+    border-color 220ms ease,
+    transform 260ms var(--pop);
+  animation: chip-in 380ms var(--pop) backwards;
 }
 
-.status[data-state='busy'] {
-  color: var(--text);
+@keyframes chip-in {
+  from {
+    opacity: 0;
+    transform: scale(0.5);
+  }
 }
 
-.status[data-state='done'] {
-  color: var(--text);
-}
-
-.options {
-  margin: 12px 0 0;
-  padding: 0;
-  list-style: none;
-  max-height: 320px;
-  overflow-y: auto;
-  -webkit-app-region: no-drag;
-}
-
-.options:empty {
+/* Nor next to a command, which is neither asking nor acting. */
+.bar[data-empty='true']:not([data-steering='true']) .chip,
+.bar[data-command='true']:not([data-steering='true']) .chip {
   display: none;
 }
 
-/*
- * The transcript and the palette scroll. Left alone, Windows draws its classic
- * grey scrollbar with arrow buttons - a square, flat control bolted onto a
- * rounded, lit surface. A thin pill thumb on a clear track matches the rest of
- * the bar, and the arrows go (the wheel and the thumb are how anyone scrolls).
- */
-.thread::-webkit-scrollbar,
-.options::-webkit-scrollbar {
-  width: 10px;
+.chip:hover,
+.chip:focus-visible {
+  border-color: currentColor;
+  outline: none;
 }
 
-.thread::-webkit-scrollbar-track,
-.options::-webkit-scrollbar-track {
-  background: transparent;
+.chip:active,
+.tool:active,
+.rec:active {
+  transform: scale(0.88);
 }
 
-.thread::-webkit-scrollbar-thumb,
-.options::-webkit-scrollbar-thumb {
-  /* The clear border insets the pill from the edge without a separate gutter. */
-  border: 3px solid transparent;
-  border-radius: 999px;
-  background-color: rgba(0, 0, 0, 0.18);
-  background-clip: padding-box;
+/* Asking only. A tint, not a plate: nothing on the machine is being touched. */
+.chip[data-mode='talk'] {
+  color: var(--red-text);
+  background: var(--red-soft);
+  border-color: var(--red-line);
 }
 
-.thread::-webkit-scrollbar-thumb:hover,
-.options::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(0, 0, 0, 0.32);
+/* Acting. The one solid red plate, because it is the one mode that can move
+   the mouse, and it has to outrank everything else at a glance. */
+.chip[data-mode='agent'] {
+  color: #fff;
+  background: var(--red-gloss);
+  border-color: var(--red-deep);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4);
 }
 
-.option {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-  padding: 8px 12px;
-  border-radius: 999px;
-  cursor: pointer;
+/* Blue, matching the ghost cursor a lesson draws on screen. */
+.chip[data-mode='teach'] {
+  color: var(--blue);
+  background: var(--blue-soft);
+  border-color: var(--blue-line);
 }
 
-.option[data-selected='true'] {
-  background: var(--talk-soft);
-  box-shadow: inset 0 0 0 1px rgba(228, 35, 28, 0.2);
+/* A change to a task already running: the agent's colour, but only its edge. */
+.chip[data-mode='steer'] {
+  color: var(--red-text);
+  background: var(--red-soft);
+  border-color: var(--red);
 }
 
-.option-label {
+/* Neutral: a background job touches nothing on the machine. */
+.chip[data-mode='background'] {
   color: var(--text);
-  font-size: 14px;
-  letter-spacing: -0.015em;
+  background: var(--fill);
+  border-color: var(--edge);
 }
 
-.option-hint {
-  margin-left: auto;
-  color: var(--muted);
-  font-size: 11px;
-  font-family: var(--font-mono);
-}
-
-.hints {
-  display: flex;
-  gap: 16px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
-  color: var(--muted);
-  font-size: 11px;
-}
-
-.hint-agent {
-  margin-left: auto;
-}
-
-kbd {
-  padding: 1px 6px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  background: var(--gloss);
-  box-shadow: var(--sh-1);
-  color: var(--text);
-  font-family: inherit;
-  font-size: 10px;
-}
-
-/* ---- Voice -------------------------------------------------------------- */
-
-.mic {
+.tool {
   position: relative;
   flex: none;
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  width: 36px;
+  height: 36px;
   padding: 0;
-  border: 1px solid transparent;
-  border-radius: 50%;
+  border: none;
+  border-radius: 999px;
   background: transparent;
   color: var(--muted);
   cursor: pointer;
   transition:
     color var(--fast) ease,
     background var(--fast) ease,
-    border-color var(--fast) ease;
+    width 320ms var(--spring),
+    transform 260ms var(--pop);
 }
 
-.mic:hover,
-.mic:focus-visible {
+.tool svg {
+  transition: transform 320ms var(--pop);
+}
+
+.mic:hover svg {
+  transform: scale(1.14);
+}
+
+.close:hover svg {
+  transform: rotate(90deg);
+}
+
+.tool:hover,
+.tool:focus-visible {
+  background: var(--fill-2);
   color: var(--text);
-  border-color: var(--border-strong);
-  background: var(--surface-1);
   outline: none;
 }
 
-/*
- * Recording has to be unmistakable. The bar is on top of whatever the user was
- * doing, so a subtle state change is not enough for something holding a live
- * microphone.
- */
-.mic[data-state='recording'] {
-  color: #fff;
-  border-color: var(--agent-deep);
-  background: var(--agent-gloss);
-  animation: recording 1.4s ease-in-out infinite;
+/* Drawn as the key it stands for, and gone once there are words in the way. */
+.slash {
+  width: 26px;
+  height: 26px;
+  margin-right: 4px;
+  border-radius: 8px;
+  background: var(--fill);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.bar[data-empty='false'] .slash,
+.bar[data-steering='true'] .slash,
+.bar[data-listening='true'] .slash {
+  display: none;
+}
+
+.close {
+  width: 30px;
+  height: 30px;
+}
+
+/* ---- Voice --------------------------------------------------------------- */
+
+/* What it is hearing, running off to the left as it gets older. */
+.voice {
+  position: absolute;
+  top: 12px;
+  left: 196px;
+  right: 136px;
+  width: calc(100% - 332px);
+  height: 40px;
+  color: var(--red);
+  mask: linear-gradient(90deg, transparent, #000 45%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 260ms ease;
+}
+
+.bar[data-listening='true'] .voice {
+  opacity: 1;
+}
+
+.wave {
+  display: none;
+  align-items: center;
+  gap: 3px;
+  height: 20px;
+}
+
+.wave i {
+  width: 3px;
+  height: 100%;
+  border-radius: 2px;
+  background: currentColor;
+  /* Each bar takes a different share of the same loudness. */
+  transform: scaleY(calc(0.2 + var(--level, 0) * var(--share)));
+  transition: transform 90ms linear;
+}
+
+.wave i:nth-child(1) {
+  --share: 0.36;
+}
+.wave i:nth-child(2) {
+  --share: 0.66;
+}
+.wave i:nth-child(3) {
+  --share: 0.8;
+}
+.wave i:nth-child(4) {
+  --share: 0.56;
+}
+.wave i:nth-child(5) {
+  --share: 0.42;
 }
 
 /*
- * A toggle stays on with nobody touching it, so the cue has to be stronger
- * than it was for hold-to-talk - this is the only thing standing between the
- * user and a microphone they forgot about.
+ * Recording has to be unmistakable. A toggle stays on with nobody touching it,
+ * so this is the only thing standing between someone and a microphone they
+ * forgot about: the button becomes a wide red plate that moves with the voice.
  */
-@keyframes recording {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 rgba(228, 35, 28, 0.45);
-  }
-  50% {
-    box-shadow: 0 0 0 5px rgba(228, 35, 28, 0);
-  }
+.mic[data-state='recording'] {
+  width: 62px;
+  color: #fff;
+  background: var(--red-gloss);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    0 2px 14px rgba(255, 52, 42, 0.5);
+}
+
+.mic[data-state='recording'] svg {
+  display: none;
+}
+
+.mic[data-state='recording'] .wave {
+  display: flex;
 }
 
 /* Opening the stream. Deliberately not the solid plate: nothing is being
    captured yet. */
 .mic[data-state='starting'] {
-  color: var(--talk);
-  border-color: rgba(228, 35, 28, 0.35);
-  background: var(--talk-soft);
-  animation: pulse 1s ease-in-out infinite;
+  color: var(--red-text);
+  background: var(--red-soft);
+  animation: breathe 1s ease-in-out infinite;
 }
 
 .mic[data-state='thinking'] {
-  color: var(--muted);
-  border-color: var(--border-strong);
-  background: var(--surface-1);
+  background: var(--fill);
+  animation: breathe 1s ease-in-out infinite;
 }
 
-/* Scales with the loudness the mic is actually hearing, so a dead or muted
-   input is visible before the user has finished talking into it. */
-.mic-level {
-  position: absolute;
-  inset: -4px;
-  border-radius: 50%;
-  border: 2px solid rgba(228, 35, 28, 0.55);
-  opacity: 0;
-  transform: scale(0.7);
-  transition:
-    transform 90ms linear,
-    opacity 160ms ease;
-  pointer-events: none;
-}
-
-.mic[data-state='recording'] .mic-level {
-  opacity: 1;
-}
-
-@keyframes pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
+@keyframes breathe {
   50% {
     opacity: 0.5;
   }
 }
 
-.bar[data-listening='true'] {
-  border-color: rgba(228, 35, 28, 0.4);
-  box-shadow:
-    0 24px 60px rgba(0, 0, 0, 0.28),
-    0 0 0 4px rgba(228, 35, 28, 0.12),
-    inset 0 1px 1px rgba(255, 255, 255, 0.9);
+/* ---- What opens underneath ----------------------------------------------- */
+
+/* Its height is set by script, so it can glide between sizes. */
+.body {
+  height: 0;
+  overflow: hidden;
+  border-radius: 0 0 var(--radius) var(--radius);
+  transition: height 270ms cubic-bezier(0.22, 0.9, 0.24, 1);
+}
+
+.bar[data-opening='true'] .body {
+  transition: none;
+}
+
+.body-in {
+  padding: 0 12px;
+}
+
+.body-in::before {
+  content: '';
+  display: block;
+  height: 1px;
+  margin: 0 8px;
+  background: var(--line);
+}
+
+.bar[data-bare='true'] .body-in::before,
+.bar[data-bare='true'] .hints {
+  display: none;
+}
+
+.thread {
+  /* Deliberately a fixed height, not vh: the window resizes to fit its
+     content, so a viewport-relative cap feeds back into its own input. */
+  max-height: 340px;
+  overflow: hidden auto;
+  padding: 2px 12px 18px;
+}
+
+.thread:empty {
+  display: none;
+}
+
+.turn {
+  margin-top: 14px;
+}
+
+/* The question drops out of the box it was typed in. */
+.turn-q {
+  transform-origin: 0 0;
+  animation: drop-in 420ms var(--spring) backwards;
+}
+
+@keyframes drop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-30px) scale(1.5);
+  }
+}
+
+/* Words come into focus as they arrive. */
+.words {
+  animation: focus-in 380ms ease-out backwards;
+}
+
+@keyframes focus-in {
+  from {
+    opacity: 0;
+    filter: blur(5px);
+  }
+}
+
+.turn-q {
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.turn-a:empty {
+  display: none;
+}
+
+.turn-a {
+  margin-top: 5px;
+  color: var(--text);
+  font-size: 15px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.status {
+  padding: 13px 12px 14px;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  max-height: 340px;
+  overflow-y: auto;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* Under a question it belongs to that question, so it sits close to it. */
+.thread:not(:empty) + .status {
+  margin-top: -14px;
+}
+
+.status[data-state='error'] {
+  color: var(--red-text);
+}
+
+/* Light passes over the words for as long as there is something to wait for. */
+.status[data-state='busy'] {
+  color: transparent;
+  background: linear-gradient(100deg, var(--muted) 40%, var(--red) 50%, var(--muted) 60%) 0 0 / 260% 100%;
+  background-clip: text;
+  animation: shimmer 1.7s linear infinite;
+}
+
+.status[data-state='idle'],
+.status[data-state='done'],
+.status[data-state='error'] {
+  animation: settle-in 300ms var(--ease) backwards;
+}
+
+@keyframes settle-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -30% 0;
+  }
+}
+
+.options {
+  position: relative;
+  margin: 0;
+  padding: 8px 0;
+  list-style: none;
+  max-height: 336px;
+  overflow-y: auto;
+}
+
+/* The light on the chosen row. One for the whole list, so it can travel. */
+.options::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 46px;
+  border-radius: 15px;
+  background: var(--red-soft);
+  box-shadow: inset 0 0 0 1px var(--red-line);
+  opacity: 0;
+  transform: translateY(var(--pick, 8px));
+  transition:
+    transform 340ms var(--spring),
+    background 200ms ease,
+    box-shadow 200ms ease,
+    opacity 140ms ease;
+}
+
+.options[data-pick]::before {
+  opacity: 1;
+}
+
+.options[data-pick='teach']::before {
+  background: var(--blue-soft);
+  box-shadow: inset 0 0 0 1px var(--blue-line);
+}
+
+/* It starts where it belongs. Only a change of mind is a journey. */
+.options[data-fresh='true']::before {
+  transition: opacity 140ms ease;
+}
+
+.options:empty {
+  display: none;
+}
+
+.option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  height: 46px;
+  padding: 0 14px 0 8px;
+  border-radius: 15px;
+  cursor: pointer;
+}
+
+/* Rows arrive one after another, but only when the list opens. While typing
+   they are rebuilt on every key, and must not flicker. */
+.options[data-fresh='true'] .option {
+  animation: row-in 220ms calc(var(--n) * 26ms) var(--ease) backwards;
+}
+
+@keyframes row-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+.option:not([data-selected='true']):hover {
+  background: var(--fill);
+}
+
+.option:active .option-icon {
+  transform: scale(0.88);
+}
+
+.option-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: var(--fill);
+  color: var(--muted);
+  transition: transform 200ms var(--pop);
+}
+
+.options[data-moved='true'] .option[data-selected='true'] .option-icon {
+  animation: picked 380ms var(--pop);
+}
+
+@keyframes picked {
+  from {
+    transform: scale(0.72);
+  }
+}
+
+.option-icon svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.option[data-selected='true'] .option-icon {
+  color: var(--red-text);
+}
+
+.option[data-id='teach'][data-selected='true'] .option-icon {
+  color: var(--blue);
+}
+
+/* The row that takes the mouse gets the solid plate, like its chip. */
+.option[data-id='agent'][data-selected='true'] .option-icon {
+  color: #fff;
+  background: var(--red-gloss);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+
+.option-label {
+  flex: none;
+  color: var(--text);
+  font-size: 15px;
+  letter-spacing: -0.015em;
+}
+
+.option-hint {
+  margin-left: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.options[data-kind='commands'] .option-hint {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.option-key {
+  display: none;
+}
+
+.option[data-selected='true'] .option-key {
+  display: inline-block;
+}
+
+.hints {
+  display: flex;
+  gap: 16px;
+  padding: 9px 12px 12px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.options:empty ~ .hints {
+  display: none;
+}
+
+/* Over a running task Esc stops the task, so the footer would be wrong. */
+.bar[data-steering='true'] .hints {
+  display: none;
+}
+
+kbd {
+  display: inline-block;
+  min-width: 19px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--fill-2);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 11px;
+  text-align: center;
+}
+
+.hints kbd {
+  margin-right: 3px;
+}
+
+/* A thin pill on a clear track, not Windows' grey bar with arrow buttons. */
+.thread::-webkit-scrollbar,
+.status::-webkit-scrollbar,
+.options::-webkit-scrollbar {
+  width: 10px;
+}
+
+.thread::-webkit-scrollbar-track,
+.status::-webkit-scrollbar-track,
+.options::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.thread::-webkit-scrollbar-thumb,
+.status::-webkit-scrollbar-thumb,
+.options::-webkit-scrollbar-thumb {
+  /* The clear border insets the pill from the edge without a separate gutter. */
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-color: var(--fill-2);
+  background-clip: padding-box;
 }
 
 /*
  * Recording indicator.
  *
- * Red, next to the close button, on every single open while screen memory is
- * running. This is the one piece of UI in the app that exists to be noticed
- * rather than used: a feature that keeps the last ten minutes of your screen
- * has to be impossible to forget is running.
+ * Red, in the pill, on every single open while screen memory is running. This
+ * is the one piece of UI in the app that exists to be noticed rather than used:
+ * a feature that keeps the last ten minutes of your screen has to be impossible
+ * to forget is running.
  */
 .rec {
   flex: none;
-  font-family: inherit;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 10px 4px 8px;
-  border: 1px solid var(--agent-deep);
+  height: 28px;
+  padding: 0 11px 0 9px;
+  border: 1px solid var(--red-deep);
   border-radius: 999px;
-  background: var(--agent-gloss);
-  box-shadow: var(--sh-1);
+  background: var(--red-gloss);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4);
   color: #fff;
-  font-size: 10.5px;
+  font-size: 11.5px;
   font-weight: 600;
   letter-spacing: -0.005em;
   cursor: default;
@@ -549,36 +1244,32 @@ kbd {
   display: inline;
 }
 
+.rec-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: breathe 2.4s ease-in-out infinite;
+}
+
 .rec:hover .rec-dot,
 .rec:focus-visible .rec-dot {
   border-radius: 1px;
   animation: none;
 }
 
-.rec:active {
-  transform: scale(0.96);
-}
-
-.rec-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: currentColor;
-  animation: rec-pulse 2.4s ease-in-out infinite;
-}
-
-@keyframes rec-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.35;
-  }
-}
-
+/* Every state above still shows without the movement: the light stays on while
+   busy, the microphone stays red, the eye stays open. */
 @media (prefers-reduced-motion: reduce) {
-  .rec-dot {
-    animation: none;
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .status[data-state='busy'] {
+    color: var(--text);
+    background: none;
   }
 }

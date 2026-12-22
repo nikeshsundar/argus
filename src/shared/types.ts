@@ -28,8 +28,20 @@ export interface MemoryIndicator {
 }
 
 /** Sent to the renderer each time the request bar is opened by the hotkey. */
+/** The screen as it was when the bar opened, for the bar to look through. */
+export interface Glass {
+  image: string
+  /** The display it is a picture of, in desktop coordinates. */
+  display: { x: number; y: number; width: number; height: number }
+}
+
 export interface OpenedEvent {
   capture: CaptureInfo | null
+  /** The bar is over a lesson, to ask about it, rather than over a task. */
+  lesson?: boolean
+  glass?: Glass
+  /** Top-left of the bar's window, in desktop coordinates. */
+  at?: { x: number; y: number }
   error?: string
   /** Replaces the default status line - used for first-run setup hints. */
   notice?: string
@@ -110,7 +122,8 @@ export interface AgentCursorEvent {
  * Which face the overlay wears: driving the machine, pointing at it, or only
  * holding a drawing - which has no frame, because nothing is in control.
  */
-export type OverlayKind = 'agent' | 'teach' | 'draw'
+/** 'cheer' is the end of a lesson: a moment of confetti, and nothing else. */
+export type OverlayKind = 'agent' | 'teach' | 'draw' | 'cheer'
 
 /** A mark ready to draw, in CSS pixels relative to the overlay's display. */
 export interface PlacedMark {
@@ -128,9 +141,29 @@ export interface PlacedMark {
  */
 export interface TeachStepEvent {
   step: import('./teach').TeachStep
-  x: number
-  y: number
+  /** "Step 4 · Open the terminal". */
+  label: string
+  /** Where the hand goes. Null for a step that points at nothing. */
+  point: { x: number; y: number } | null
+  /** What to light up, when its edges are known. */
+  box: { x: number; y: number; width: number; height: number } | null
+  /** False when Argus can only say roughly where. */
+  sure: boolean
 }
+
+/** What happens to a step while it is on screen. */
+export type TeachNoteEvent =
+  /** Letters typed so far. */
+  | { kind: 'progress'; typed: number; needsEnter: boolean }
+  /** That was not it. */
+  | { kind: 'nudge'; text: string }
+  /** It was: a tick where it happened. */
+  | { kind: 'right' }
+  /** What was pointed at is somewhere else now, or nowhere to be seen. */
+  | { kind: 'moved'; point: TeachStepEvent['point']; box: TeachStepEvent['box'] }
+
+/** The buttons on a step's card. */
+export type TeachButton = 'ask' | 'next' | 'end'
 
 /** Result of submitting a request from the bar. */
 export interface SubmitResult {

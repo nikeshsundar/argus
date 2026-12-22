@@ -73,7 +73,7 @@ import { configuredKeys, forgetCooldowns, poolRows, poolStatus } from './geminiK
 import type { SubmitResult, Thread, ThreadSummary, Turn } from '../shared/types'
 import { clearThreads, createThread, getThread, listThreads, saveThread } from './history'
 import { parseMode, type Mode } from '../shared/types'
-import { parseTeachRequest } from '../shared/teach'
+import { parseTeachRequest, type TeachResult } from '../shared/teach'
 import { runTeachLesson } from './teachLoop'
 import { transcribe } from './transcribe'
 import { disposeHotkeys, hotkeyStrategy, registerHotkey, watchEscape } from './hotkey'
@@ -81,19 +81,23 @@ import { createRecallProvider, createTalkProvider } from './providers'
 import { ProviderUnavailableError } from './providers/types'
 import {
   createRequestBar,
+  dismissRequestBar,
   getRequestBar,
   hideRequestBar,
   isRequestBarVisible,
+  keepBarClearOf,
   resizeRequestBar,
   showRequestBar
 } from './requestBar'
 import { captureActiveDisplay, type Capture } from './screenshot'
 import {
+  cheer,
   clearMarks,
   isApprovalPending,
   isOverlayVisible,
   noteOverlay,
-  showMarks
+  showMarks,
+  teachTarget
 } from './overlayWindow'
 import { agentIsActing, forgetUserInput } from './userPresence'
 import {
@@ -209,7 +213,7 @@ function watchForDismiss(): void {
     clearPendingCapture()
     hush()
     clearMarks()
-    hideRequestBar()
+    dismissRequestBar()
   })
 }
 
@@ -230,9 +234,14 @@ async function openRequestBar(notice?: string): Promise<void> {
 
   if (isRequestBarVisible()) {
     stopWatchingForDismiss()
-    hideRequestBar()
-    // Closed again without a word: the task carries straight on.
-    if (steering.isOpen()) forgetUserInput()
+    // Closed again without a word: the task carries straight on, and the first
+    // thing it does is look at the screen. So this instant, not in a moment.
+    if (steering.isOpen()) {
+      hideRequestBar()
+      forgetUserInput()
+    } else {
+      dismissRequestBar()
+    }
     steering.setOpen(false)
     return
   }
@@ -243,14 +252,16 @@ async function openRequestBar(notice?: string): Promise<void> {
   }
 
   abortInFlight()
+  // Still folding away from a moment ago, and about to be in the picture.
+  hideRequestBar()
 
   try {
     const reading = readControls()
-    const capture = await captureActiveDisplay()
+    const capture = await captureActiveDisplay(true)
     pendingCapture = capture
     pendingControls = reading(capture)
     startNewThread()
-    showRequestBar({ capture: pendingCapture.info, notice })
+    showRequestBar({ capture: pendingCapture.info, glass: capture.glass, notice })
   } catch (error) {
     clearPendingCapture()
     showRequestBar({
@@ -261,6 +272,9 @@ async function openRequestBar(notice?: string): Promise<void> {
 
   watchForDismiss()
 }
+
+/** A lesson is running, so the bar opens over it to be asked about it. */
+let teaching = false
 
 /** Longest to wait for the agent to finish the click or keystroke it is on. */
 const LET_GO_MS = 4000
@@ -287,8 +301,14 @@ async function openOverRun(): Promise<void> {
   showRequestBar({
     capture: null,
     steering: true,
-    notice: 'Paused — say what to change and it carries on from here. Esc stops the task.'
+    lesson: teaching,
+    notice: teaching
+      ? 'Stuck? Ask anything about this step. Esc ends the lesson.'
+      : 'Paused — say what to change and it carries on from here. Esc stops the task.'
   })
+  // What they are asking about should not be underneath the question.
+  const target = teaching ? teachTarget() : null
+  if (target) keepBarClearOf([target])
 }
 
 /**
@@ -561,14 +581,15 @@ function handleSlashCommand(text: string): SubmitResult | null {
     return picked ?? fail(`No provider called "${name}". Type "/aimodel" to see them.`)
   }
 
-  // Agent and Teach share one model, separate from Talk's - they are tuned for
+  // Agent Mode has a model of its own, separate from Talk's: it is tuned for
   // speed over depth, and the wrong one there costs seconds on every step.
+  // Teach Mode uses Talk's, and falls back to this one.
   const agentModel = /^\/model\s+agent\s+(\S+)$/i.exec(text)
   if (agentModel) {
     const id = agentModel[1]!
     if (inferProviderFromKey(id)) return fail("That's an API key, not a model. Use \"/key\".")
     updateSettings({ agentModel: id })
-    return ok(`Agent and Teach Mode now use ${id}.`)
+    return ok(`Agent Mode now uses ${id}.`)
   }
 
   const model = /^\/model\s+(\S+)$/i.exec(text)
@@ -630,8 +651,8 @@ function handleSlashCommand(text: string): SubmitResult | null {
         `/key <api-key>        add a key for ${settings.talkProvider}`,
         '/keys                 list keys and rotation status',
         '/keys <k1> <k2> ...   load several keys at once',
-        '/model <model-id>     Talk Mode model',
-        '/model agent <id>     Agent + Teach model (fast one)',
+        '/model <model-id>     Talk and Teach model',
+        '/model agent <id>     Agent Mode model (fast one)',
         '/hotkey <combo>       e.g. Alt+`',
         '/cursor <pace>        instant, natural or demo',
         '/history              past chats',
@@ -973,7 +994,7 @@ async function drawOnScreen(marks: Mark[], capture: Capture, controls: Control[]
 
   // Dismissed while the answer was finishing: nothing left to illustrate.
   if (!isRequestBarVisible()) return
-  showMarks(
+  const drawn = showMarks(
     marks.map((mark) => {
       const seen = { x: (mark.x / 1000) * width, y: (mark.y / 1000) * height }
       const place = locate(mark, controls) ?? locate(mark, again) ?? {
@@ -993,6 +1014,7 @@ async function drawOnScreen(marks: Mark[], capture: Capture, controls: Control[]
     }),
     displayId
   )
+  keepBarClearOf(drawn)
   // The answer stays readable where the two meet.
   getRequestBar()?.moveTop()
 }
@@ -1004,6 +1026,7 @@ async function runTalkMode(prompt: string, capture: Capture): Promise<SubmitResu
 
   abortInFlight()
   clearMarks()
+  keepBarClearOf([])
   const controller = new AbortController()
   inFlight = controller
 
@@ -1061,14 +1084,24 @@ async function reopenAfterRun(notice: string, failed: boolean): Promise<void> {
   say(notice.split('\n\n')[0]!)
   try {
     const reading = readControls()
-    const capture = await captureActiveDisplay()
+    const capture = await captureActiveDisplay(true)
     pendingCapture = capture
     pendingControls = reading(capture)
-    showRequestBar({ capture: pendingCapture.info, ...(failed ? { error: notice } : { notice }) })
+    showRequestBar({
+      capture: pendingCapture.info,
+      glass: capture.glass,
+      ...(failed ? { error: notice } : { notice })
+    })
   } catch {
     clearPendingCapture()
     showRequestBar({ capture: null, ...(failed ? { error: notice } : { notice }) })
   }
+}
+
+/** The end of a lesson, with what they did written down to do again alone. */
+function lessonNotes({ summary, steps }: TeachResult): string {
+  if (steps.length < 2) return summary
+  return `${summary}\n\nWhat you did:\n${steps.map((title, index) => `${index + 1}. ${title}`).join('\n')}`
 }
 
 async function runTeach(topic: string): Promise<SubmitResult> {
@@ -1079,26 +1112,44 @@ async function runTeach(topic: string): Promise<SubmitResult> {
   const controller = new AbortController()
   inFlight = controller
   hideRequestBar()
+  teaching = true
 
   try {
     const result = await runTeachLesson({
       topic,
       signal: controller.signal,
-      onStep: (step) => {
+      onStep: (step, index) => {
         // The last step is behind them; finishing its sentence would only talk
         // over the one they need now.
         hush()
         say(`${step.title}. ${step.detail}`)
+        const target = steering.isOpen() ? teachTarget() : null
+        if (target) keepBarClearOf([target])
         bar?.webContents.send('argus:agent-step', {
-          description: `${step.index}. ${step.title}`,
-          index: step.index,
-          max: step.index
+          description: `${index}. ${step.title}`,
+          index,
+          max: index
         })
-      }
+      },
+      onNudge: (text) => {
+        hush()
+        say(text)
+      },
+      onStop: () => {
+        hush()
+        dismissRequestBar()
+      },
+      onAsk: () => void openOverRun()
     })
+    teaching = false
     hush()
-    await reopenAfterRun(result.summary, !result.ok)
-    return { ok: result.ok, mode: 'agent', message: result.summary }
+    // Ended on purpose: out of the way at once, with nothing left to close.
+    if (result.stopped) return { ok: false, mode: 'agent', message: result.summary }
+    // Both show in the same place, so both have to say the same.
+    const message = lessonNotes(result)
+    await reopenAfterRun(message, !result.ok)
+    if (result.ok) cheer()
+    return { ok: result.ok, mode: 'agent', message }
   } catch (error) {
     const message =
       error instanceof ProviderUnavailableError
@@ -1106,9 +1157,11 @@ async function runTeach(topic: string): Promise<SubmitResult> {
         : error instanceof Error
           ? error.message
           : 'The lesson could not start.'
+    teaching = false
     await reopenAfterRun(message, true)
     return { ok: false, mode: 'agent', message }
   } finally {
+    teaching = false
     if (inFlight === controller) inFlight = null
   }
 }
@@ -1394,7 +1447,7 @@ function registerIpc(): void {
     hideRequestBar()
     // Typing here was talking to the agent, not taking the machine back.
     forgetUserInput()
-    noteOverlay('Got it — changing course')
+    noteOverlay(teaching ? 'Good question, one second…' : 'Got it — changing course')
     steering.setOpen(false)
     return true
   })
@@ -1517,7 +1570,7 @@ function registerIpc(): void {
     abortInFlight()
     clearPendingCapture()
     saveThread(thread)
-    hideRequestBar()
+    dismissRequestBar()
   })
 
   ipcMain.on('argus:resize', (_event, height: number) => resizeRequestBar(height))

@@ -25,7 +25,10 @@ export interface GeminiResponse {
  * steps are the opposite: "which control do I point at next" is perception, and
  * deliberating over it costs seconds per step on a task that takes a dozen.
  */
-export type ThinkingLevel = 'low' | 'high'
+export type ThinkingLevel = 'low' | 'some' | 'high'
+
+/** 'some' for the models that count tokens: a few seconds of it, and no more. */
+const SOME_THINKING = 1024
 
 /**
  * Models known to reject `thinkingConfig`, so the hint is offered once.
@@ -49,9 +52,11 @@ const thinkingSupport = new Map<string, boolean>()
 export function thinkingConfigFor(model: string, level: ThinkingLevel): Record<string, unknown> {
   if (/gemini-2\.5/i.test(model)) {
     if (level === 'high') return { thinkingBudget: -1 }
+    if (level === 'some') return { thinkingBudget: SOME_THINKING }
     return { thinkingBudget: /pro/i.test(model) ? 128 : 0 }
   }
-  return { thinkingLevel: level }
+  // Their 'low' already thinks a little, and not every one has a middle setting.
+  return { thinkingLevel: level === 'some' ? 'low' : level }
 }
 
 /** Merges a thinking hint into the request without disturbing the rest of it. */

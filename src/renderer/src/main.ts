@@ -1,9 +1,10 @@
+import { actionsFor } from '../../shared/actions'
 import { hasWords, MIN_UTTERANCE_MS, SILENCE_PEAK } from '../../shared/audio'
 import { isBareApiKey } from '../../shared/commands'
 import { isRecallQuestion } from '../../shared/recall'
 import { startRecording, type Recorder } from './voice'
 import { parseTeachRequest } from '../../shared/teach'
-import { parseMode, type Mode } from '../../shared/types'
+import { parseMode, type Glass, type Mode } from '../../shared/types'
 import {
   TUTORIAL,
   clampPage,
@@ -12,8 +13,12 @@ import {
   tutorialFooter
 } from '../../shared/tutorial'
 import { parseJobCommand } from '../../shared/jobs'
+import { iconFor } from './icons'
+import { morphText } from './motion'
 import { filterOptions, type Option } from './options'
+import { createPrompter } from './prompter'
 import { speak, stopSpeaking } from './speaker'
+import { createWave } from './wave'
 
 const input = document.querySelector<HTMLInputElement>('#input')!
 const chip = document.querySelector<HTMLButtonElement>('#chip')!
@@ -22,10 +27,17 @@ const thread = document.querySelector<HTMLDivElement>('#thread')!
 const optionList = document.querySelector<HTMLUListElement>('#options')!
 const closeButton = document.querySelector<HTMLButtonElement>('#close')!
 const mic = document.querySelector<HTMLButtonElement>('#mic')!
-const micLevel = document.querySelector<HTMLSpanElement>('#mic-level')!
+const slash = document.querySelector<HTMLButtonElement>('#slash')!
 const bar = document.querySelector<HTMLElement>('#bar')!
+const row = document.querySelector<HTMLElement>('.row')!
+const body = document.querySelector<HTMLDivElement>('#body')!
+const bodyIn = document.querySelector<HTMLDivElement>('#body-in')!
+const glass = document.querySelector<HTMLDivElement>('#glass')!
 const rec = document.querySelector<HTMLButtonElement>('#rec')!
 const recLabel = document.querySelector<HTMLSpanElement>('#rec-label')!
+const eye = document.querySelector<HTMLElement>('.eye')!
+const prompter = createPrompter(input)
+const wave = createWave(document.querySelector<HTMLCanvasElement>('#voice')!)
 
 type StatusState = 'idle' | 'busy' | 'done' | 'error'
 
@@ -36,6 +48,8 @@ let streaming = false
 /** Options currently listed, and which one is highlighted (-1 = none). */
 let visible: Option[] = []
 let highlighted = -1
+/** True while the rows are ways to handle what was typed, not commands. */
+let choosing = false
 /** The answer element currently being streamed into. */
 let activeAnswer: HTMLDivElement | null = null
 /**
@@ -71,8 +85,18 @@ let autoStop = 0
  * that task instead of starting something new.
  */
 let steering = false
+/** What is running underneath is a lesson, so this is a question, not a change. */
+let lesson = false
 /** Set when the text in the box came from the microphone. */
 let spoken = false
+
+/** The display the picture behind the glass was taken of. */
+let glassDisplay: Glass['display'] | null = null
+/** Timers for the arrival, and for shrinking the window once a glide is over. */
+let opening = 0
+let shrinking = 0
+/** A little longer than the panel's own transition in styles.css. */
+const GLIDE_MS = 310
 
 /** Longest a single recording may run before it stops itself. */
 const MAX_RECORDING_MS = 60_000
@@ -81,7 +105,15 @@ function setStatus(text: string, state: StatusState = 'idle'): void {
   status.textContent = text
   status.dataset['state'] = state
   status.hidden = !text
+  syncBusy()
+  syncPlaceholder()
   queueMicrotask(syncHeight)
+}
+
+/** The light circles for as long as an answer is on its way, words or not. */
+function syncBusy(): void {
+  const waiting = awaitingAnswer || (!status.hidden && status.dataset['state'] === 'busy')
+  bar.dataset['busy'] = String(waiting && !recorder)
 }
 
 /** What this request will do if sent right now. */
@@ -91,10 +123,16 @@ function currentMode(): Mode {
 
 function syncChip(): void {
   bar.dataset['steering'] = String(steering)
+  bar.dataset['empty'] = String(!input.value.trim())
+  // A background job is asked for with a command, and has a label of its own.
+  bar.dataset['command'] = String(input.value.startsWith('/') && parseJobCommand(input.value).kind !== 'start')
+  // The eye drifts along with the words, and looks ahead when there are none.
+  bar.style.setProperty('--look', `${input.value ? 3 + Math.min(input.value.length, 40) / 10 : 0}px`)
+  syncPlaceholder()
+  if (recorder) return
   if (steering) {
     chip.dataset['mode'] = 'steer'
-    chip.textContent = 'Change'
-    input.placeholder = 'e.g. make it Tuesday instead'
+    morphText(chip, lesson ? 'Ask' : 'Change')
     return
   }
 
@@ -102,7 +140,7 @@ function syncChip(): void {
   // take the mouse.
   if (parseJobCommand(input.value).kind === 'start') {
     chip.dataset['mode'] = 'background'
-    chip.textContent = 'Background'
+    morphText(chip, 'Background')
     return
   }
 
@@ -112,15 +150,30 @@ function syncChip(): void {
   // Teaching is a modifier rather than a third mode, but it changes the outcome
   // enough that the chip has to say so before Enter is pressed.
   chip.dataset['mode'] = teach ? 'teach' : mode
-  chip.textContent = teach ? 'Teach' : mode === 'agent' ? 'Agent' : 'Talk'
+  morphText(chip, teach ? 'Teach' : mode === 'agent' ? 'Agent' : 'Talk')
+}
 
-  input.placeholder = teach
-    ? mode === 'agent'
-      ? "I'll point at each step — you do it"
-      : "I'll write out the steps"
-    : mode === 'agent'
-      ? 'What do you want me to do?'
-      : 'What do you want to know?'
+const OPENING_WORDS = 'Ask anything, or tell me what to do'
+
+/** What the empty box says. */
+function syncPlaceholder(): void {
+  if (recorder) prompter.stop('Listening…')
+  else if (steering) prompter.stop(lesson ? 'e.g. I do not see that button' : 'e.g. make it Tuesday instead')
+  else if (thread.childElementCount > 0) prompter.stop('Ask a follow-up')
+  // Examples only for a bar nobody has used yet. After that they would be
+  // typing over someone's own work.
+  else if (input.value || !status.hidden || tutorialPage >= 0) prompter.stop(OPENING_WORDS)
+  else prompter.rest(OPENING_WORDS)
+}
+
+/** The eye's opinion of what just happened. */
+let moodTimer = 0
+function mood(kind: 'ok' | 'oops'): void {
+  window.clearTimeout(moodTimer)
+  delete bar.dataset['mood']
+  void bar.offsetWidth // so a second one in a row plays too
+  bar.dataset['mood'] = kind
+  moodTimer = window.setTimeout(() => delete bar.dataset['mood'], 900)
 }
 
 /** Appends a question to the transcript and returns its (empty) answer node. */
@@ -266,19 +319,58 @@ function renderOptions(): void {
     return
   }
 
-  visible = awaitingAnswer ? [] : filterOptions(input.value)
+  const commands = awaitingAnswer ? [] : filterOptions(input.value)
+  // Not over a running task, a lesson page, or mid-conversation: there Enter
+  // means one thing, and a list of alternatives would only push the answer
+  // being replied to out of the way.
+  const settled = awaitingAnswer || steering || tutorialPage >= 0 || thread.childElementCount > 0
+  choosing = commands.length === 0 && !settled
+  visible = choosing
+    ? actionsFor(input.value, manualMode).map((action) => ({
+        id: action.kind,
+        label: action.label,
+        hint: action.hint,
+        insert: action.text,
+        immediate: true,
+        mode: action.mode
+      }))
+    : commands
+  choosing = choosing && visible.length > 0
+  // The first way is what Enter does anyway, so it is shown as chosen.
+  if (choosing && highlighted < 0) highlighted = 0
   paintOptions()
 }
 
+/** The row that was lit last time, to tell a move from a redraw. */
+let lit = ''
+
 function paintOptions(): void {
   if (highlighted >= visible.length) highlighted = visible.length - 1
+  const chosen = visible[highlighted]?.id ?? ''
+  optionList.dataset['moved'] = String(chosen !== lit && lit !== '')
+  lit = chosen
+  optionList.dataset['fresh'] = String(optionList.childElementCount === 0)
+  optionList.dataset['kind'] = visible[0]?.insert.startsWith('/') && !choosing ? 'commands' : 'plain'
+  input.setAttribute('aria-expanded', String(visible.length > 0))
+  // Focus never leaves the box, so a screen reader has to be told which row is chosen.
+  if (highlighted >= 0) input.setAttribute('aria-activedescendant', `option-${highlighted}`)
+  else input.removeAttribute('aria-activedescendant')
   queueMicrotask(syncHeight)
 
   optionList.replaceChildren(
     ...visible.map((option, index) => {
       const row = document.createElement('li')
       row.className = 'option'
+      row.id = `option-${index}`
+      row.setAttribute('role', 'option')
+      row.setAttribute('aria-selected', String(index === highlighted))
       row.dataset['selected'] = String(index === highlighted)
+      row.dataset['id'] = option.id
+      row.style.setProperty('--n', String(index))
+
+      const icon = document.createElement('span')
+      icon.className = 'option-icon'
+      icon.append(iconFor(option.id))
 
       const label = document.createElement('span')
       label.className = 'option-label'
@@ -288,7 +380,11 @@ function paintOptions(): void {
       hint.className = 'option-hint'
       hint.textContent = option.hint
 
-      row.append(label, hint)
+      const key = document.createElement('kbd')
+      key.className = 'option-key'
+      key.textContent = '↵'
+
+      row.append(icon, label, hint, key)
       row.addEventListener('mousedown', (event) => {
         event.preventDefault() // keep focus in the input
         choose(option)
@@ -296,6 +392,31 @@ function paintOptions(): void {
       return row
     })
   )
+  // One light for the whole list, which slides to the row that is chosen.
+  const row = optionList.children[highlighted]
+  if (row instanceof HTMLElement) {
+    optionList.dataset['pick'] = row.dataset['id']
+    optionList.style.setProperty('--pick', `${row.offsetTop}px`)
+  } else {
+    delete optionList.dataset['pick']
+  }
+  keepInView(row)
+}
+
+/**
+ * Scrolls the list only; scrollIntoView would also scroll the panel round it.
+ *
+ * In layout distances, not on-screen ones: while the bar is still zooming in,
+ * everything measures a little smaller than it is.
+ */
+function keepInView(chosen: Element | undefined): void {
+  if (!(chosen instanceof HTMLElement)) return
+  const top = chosen.offsetTop
+  const bottom = top + chosen.offsetHeight
+  if (top < optionList.scrollTop) optionList.scrollTop = top - 8
+  else if (bottom > optionList.scrollTop + optionList.clientHeight) {
+    optionList.scrollTop = bottom - optionList.clientHeight + 8
+  }
 }
 
 function choose(option: Option): void {
@@ -305,6 +426,7 @@ function choose(option: Option): void {
   }
 
   input.value = option.insert
+  if (option.mode) manualMode = option.mode
   highlighted = -1
   syncChip()
 
@@ -359,7 +481,7 @@ function steer(text: string): void {
     if (heard) return
     input.value = text
     syncChip()
-    setStatus('That task had just finished. Press Enter to send this as a new one.')
+    setStatus(`That ${lesson ? 'lesson' : 'task'} had just finished. Press Enter to send this as a new one.`)
   })
 }
 
@@ -447,8 +569,11 @@ function submit(text: string): void {
   void window.argus
     .submit(isBareKey ? `/key ${trimmed}` : trimmed, forced, aloud)
     .then((result) => {
+      mood(result.ok ? 'ok' : 'oops')
       if (activeAnswer && result.ok) {
-        activeAnswer.textContent = result.message
+        // Already there, word by word, more often than not. Writing the same
+        // thing again would cut the last of them off mid-fade.
+        if (activeAnswer.textContent !== result.message) activeAnswer.textContent = result.message
         setStatus('')
       } else {
         if (activeAnswer && !result.ok) {
@@ -459,6 +584,7 @@ function submit(text: string): void {
       }
     })
     .catch((error: unknown) => {
+      mood('oops')
       if (activeAnswer) {
         dropExchange(activeAnswer)
         retry = trimmed
@@ -469,6 +595,7 @@ function submit(text: string): void {
       awaitingAnswer = false
       streaming = false
       activeAnswer = null
+      syncBusy()
       input.disabled = false
       input.value = retry
       // A retry keeps the mode it was asked in. Re-guessing it from the
@@ -504,9 +631,67 @@ rec.addEventListener('click', () => {
     })
 })
 
-window.argus.onOpened(({ capture, error, notice, memory, steering: overRun }) => {
+/** Puts the picture of the screen exactly where the screen is. */
+function layGlass(view: Glass | undefined, at: { x: number; y: number } | undefined): void {
+  if (view) {
+    glassDisplay = view.display
+    glass.style.width = `${view.display.width}px`
+    glass.style.height = `${view.display.height}px`
+    glass.style.backgroundImage = `url("${view.image}")`
+  } else if (!glassDisplay) {
+    return
+  }
+  // Reopened over a running task there is no new picture. The last one would
+  // be of a different moment, so the bar goes back to being solid.
+  glass.hidden = !view
+  slideGlass(at)
+}
+
+function slideGlass(at: { x: number; y: number } | undefined): void {
+  if (!at || !glassDisplay) return
+  glass.style.left = `${glassDisplay.x - at.x - bar.offsetLeft}px`
+  glass.style.top = `${glassDisplay.y - at.y - bar.offsetTop}px`
+}
+
+/** Plays the arrival: the eye opens, and the bar unrolls from it. */
+function arrive(): void {
+  window.clearTimeout(opening)
+  delete bar.dataset['leaving']
+  delete bar.dataset['mood']
+  delete bar.dataset['opening']
+  void bar.offsetWidth // Without a layout in between, it would not start over.
+  bar.dataset['opening'] = 'true'
+  opening = window.setTimeout(() => delete bar.dataset['opening'], 1100)
+}
+
+window.argus.onMoved(slideGlass)
+
+window.argus.onLeaving(() => {
+  cancelListening()
+  bar.dataset['leaving'] = 'true'
+})
+
+// It watches the pointer go by. Not while reading the screen or listening: then
+// it has something better to look at.
+window.addEventListener('pointermove', (event) => {
+  const box = eye.getBoundingClientRect()
+  const x = event.clientX - (box.x + box.width / 2)
+  const y = event.clientY - (box.y + box.height / 2)
+  const far = Math.hypot(x, y) || 1
+  const reach = Math.min(1, far / 60)
+  glance((x / far) * reach * 6.5, (y / far) * reach * 4)
+})
+document.documentElement.addEventListener('pointerleave', () => glance(0, 0))
+
+function glance(x: number, y: number): void {
+  bar.style.setProperty('--glance-x', `${x.toFixed(1)}px`)
+  bar.style.setProperty('--glance-y', `${y.toFixed(1)}px`)
+}
+
+window.argus.onOpened(({ error, notice, memory, steering: overRun, lesson: overLesson, glass: view, at }) => {
   cancelListening()
   steering = overRun === true
+  lesson = overLesson === true
   spoken = false
   awaitingAnswer = false
   streaming = false
@@ -516,6 +701,8 @@ window.argus.onOpened(({ capture, error, notice, memory, steering: overRun }) =>
   manualMode = null
   tutorialPage = -1
   clearThread()
+  // From the top each time, instead of wherever it had got to when it closed.
+  prompter.stop(OPENING_WORDS)
   syncChip()
   renderOptions()
   input.focus()
@@ -527,13 +714,15 @@ window.argus.onOpened(({ capture, error, notice, memory, steering: overRun }) =>
 
   if (error) {
     setStatus(error, 'error')
-  } else if (notice) {
-    setStatus(notice)
-  } else if (capture) {
-    setStatus(`Screen captured — ${capture.width}x${capture.height}`)
   } else {
-    setStatus('')
+    setStatus(notice ?? '')
   }
+
+  layGlass(view, at)
+  arrive()
+  // Two frames: one to lay the new page out, one to be sure it was drawn. Then
+  // the window, which until now has been see-through, can be seen.
+  requestAnimationFrame(() => requestAnimationFrame(() => window.argus.painted()))
 })
 
 window.argus.onSpeak((text, rate) => {
@@ -549,7 +738,10 @@ window.argus.onDelta((delta) => {
     setStatus('')
   }
   if (activeAnswer) {
-    activeAnswer.textContent += delta
+    const words = document.createElement('span')
+    words.className = 'words'
+    words.textContent = delta
+    activeAnswer.append(words)
     thread.scrollTop = thread.scrollHeight
   }
 })
@@ -600,6 +792,7 @@ bar.addEventListener('mouseup', () => {
 
 input.addEventListener('input', () => {
   highlighted = -1
+  glance(0, 0)
   syncChip()
   if (showingHistory() && threadOptions.length === 0) {
     void refreshThreads()
@@ -636,7 +829,8 @@ async function startListening(): Promise<void> {
   try {
     const active = await startRecording({
       onLevel: (level) => {
-        micLevel.style.transform = `scale(${0.7 + level * 0.55})`
+        bar.style.setProperty('--level', level.toFixed(3))
+        wave.push(level, performance.now())
       }
     })
 
@@ -651,7 +845,8 @@ async function startListening(): Promise<void> {
     recordingStartedAt = Date.now()
     mic.dataset['state'] = 'recording'
     bar.dataset['listening'] = 'true'
-    setStatus('Recording — click the mic again to stop', 'busy')
+    syncChip()
+    setStatus('Click the red button when you are done')
 
     // A forgotten recording stops itself rather than holding the microphone
     // open indefinitely.
@@ -668,7 +863,9 @@ function resetMic(): void {
   window.clearTimeout(autoStop)
   mic.dataset['state'] = ''
   bar.dataset['listening'] = 'false'
-  micLevel.style.transform = 'scale(0.7)'
+  bar.style.removeProperty('--level')
+  wave.clear()
+  syncChip()
 }
 
 /** Throws the recording away without transcribing it. */
@@ -690,7 +887,7 @@ async function stopListening(): Promise<void> {
   window.clearTimeout(autoStop)
   mic.dataset['state'] = 'thinking'
   bar.dataset['listening'] = 'false'
-  micLevel.style.transform = 'scale(0.7)'
+  syncChip()
   setStatus('Transcribing…', 'busy')
 
   const capture = await active.stop()
@@ -767,7 +964,16 @@ mic.addEventListener('click', () => {
 chip.addEventListener('click', () => {
   if (steering) return
   manualMode = currentMode() === 'agent' ? 'talk' : 'agent'
+  highlighted = -1
   syncChip()
+  renderOptions()
+  input.focus()
+})
+
+/** The commands, for anyone who does not know there is a key for them. */
+slash.addEventListener('click', () => {
+  input.value = '/'
+  input.dispatchEvent(new Event('input', { bubbles: true }))
   input.focus()
 })
 
@@ -784,10 +990,17 @@ input.addEventListener('keydown', (event) => {
     return
   }
 
-  if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && visible.length > 0) {
+  // Tab moves through the ways to handle a request, as it does through any set
+  // of choices. On a command it fills the command in.
+  const tabbing = event.key === 'Tab' && choosing
+  if ((event.key === 'ArrowDown' || event.key === 'ArrowUp' || tabbing) && visible.length > 0) {
     event.preventDefault()
-    const step = event.key === 'ArrowDown' ? 1 : -1
-    highlighted = (highlighted + step + visible.length + 1) % (visible.length + 1) - 1
+    const step = event.key === 'ArrowUp' || (tabbing && event.shiftKey) ? -1 : 1
+    // Among commands there is a resting place above the first row, where Enter
+    // sends what was typed. The ways always have one chosen.
+    const rest = choosing ? 0 : 1
+    const places = visible.length + rest
+    highlighted = ((highlighted + rest + step + places) % places) - rest
     renderOptions()
     return
   }
@@ -826,12 +1039,23 @@ input.addEventListener('keydown', (event) => {
  * left the bar clipped on every open after the first.
  */
 function syncHeight(): void {
+  bar.dataset['bare'] = String(status.hidden && !thread.hasChildNodes() && !optionList.hasChildNodes())
+  const inside = bodyIn.offsetHeight
+  body.style.height = `${inside}px`
+
   const style = getComputedStyle(bar)
   const margins = parseFloat(style.marginTop) + parseFloat(style.marginBottom)
-  window.argus.resize(Math.ceil(bar.getBoundingClientRect().height + margins))
+  const wanted = Math.ceil(row.offsetHeight + inside + margins)
+
+  // The panel glides between heights inside the window. So the window grows
+  // before the panel does, and shrinks only once it has finished.
+  window.clearTimeout(shrinking)
+  if (wanted >= window.innerHeight || bar.dataset['opening']) window.argus.resize(wanted)
+  else shrinking = window.setTimeout(() => window.argus.resize(wanted), GLIDE_MS)
 }
 
-new ResizeObserver(syncHeight).observe(bar)
+// On the next frame: measuring from inside the observer would set it off again.
+new ResizeObserver(() => requestAnimationFrame(syncHeight)).observe(bodyIn)
 
 syncChip()
 renderOptions()

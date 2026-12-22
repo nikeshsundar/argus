@@ -207,6 +207,29 @@ export function watchEscape(handler: () => void): () => void {
   return () => uIOhook.off('keydown', listener)
 }
 
+/**
+ * Escape, for as long as a lesson runs - including where the hook is deaf.
+ *
+ * Windows does not show an ordinary program the keys pressed in one running as
+ * administrator, so Escape over an admin terminal went unheard. A registered
+ * hotkey is delivered from there too. It also keeps the key from the app
+ * underneath, which is right here: this Escape is for the lesson, and should
+ * not close the dialog being learned about as well.
+ */
+export function claimEscape(handler: () => void): () => void {
+  let claimed = false
+  try {
+    claimed = globalShortcut.register('Escape', handler)
+  } catch {
+    // Someone else has it. The hook still hears it almost everywhere.
+  }
+  const unwatch = watchEscape(handler)
+  return () => {
+    unwatch()
+    if (claimed) globalShortcut.unregister('Escape')
+  }
+}
+
 /** Stops the keyboard hook. Call once on quit. */
 export function disposeHotkeys(): void {
   unregisterHotkey()

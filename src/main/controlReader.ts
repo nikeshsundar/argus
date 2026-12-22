@@ -2,6 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { join } from 'node:path'
 import { app, screen } from 'electron'
 import type { Control } from '../shared/controls'
+import { EMPTY_SCENE, type Scene } from '../shared/lesson'
 import type { Capture } from './screenshot'
 
 /**
@@ -29,7 +30,17 @@ let nextId = 1
 let idleTimer: ReturnType<typeof setTimeout> | null = null
 /** Set when the helper cannot run here at all, so it is not tried every time. */
 let unavailable = false
-const waiting = new Map<number, (controls: RawControl[]) => void>()
+/** What a lesson asks for. Everything is optional: any part of it can be refused. */
+interface RawScene {
+  title?: string
+  app?: string
+  controls?: [...RawControl, taskbar: number][]
+  focus?: RawControl
+  caret?: [x: number, y: number, width: number, height: number]
+}
+
+/** Null means the helper had nothing to say. */
+const waiting = new Map<number, (answer: unknown) => void>()
 
 function scriptPath(): string {
   return app.isPackaged
@@ -67,7 +78,7 @@ function start(): ChildProcessWithoutNullStreams | null {
     // Never got going: blocked by policy, or PowerShell is missing. Trying
     // again on every hotkey press would only slow each one down.
     if (!ready) unavailable = true
-    for (const answer of waiting.values()) answer([])
+    for (const answer of waiting.values()) answer(null)
     waiting.clear()
   }
   child.on('error', gone)
@@ -84,9 +95,9 @@ function receive(line: string): void {
   const answer = waiting.get(Number(line.slice(0, tab)))
   if (!answer) return
   try {
-    answer(JSON.parse(line.slice(tab + 1)) as RawControl[])
+    answer(JSON.parse(line.slice(tab + 1)))
   } catch {
-    answer([])
+    answer(null)
   }
 }
 
@@ -96,7 +107,7 @@ export function stopControlReader(): void {
   idleTimer = null
   const child = helper
   helper = null
-  for (const answer of waiting.values()) answer([])
+  for (const answer of waiting.values()) answer(null)
   waiting.clear()
   child?.kill()
 }
@@ -113,33 +124,38 @@ function rest(): void {
 }
 
 /** The controls in front of the user now, in desktop pixels. Never rejects. */
-function readRaw(timeoutMs: number): Promise<RawControl[]> {
+async function readRaw(timeoutMs: number): Promise<RawControl[]> {
+  const answer = await ask('0', timeoutMs)
+  return Array.isArray(answer) ? (answer as RawControl[]) : []
+}
+
+function ask(question: string, timeoutMs: number): Promise<unknown> {
   const child = start()
-  if (!child) return Promise.resolve([])
+  if (!child) return Promise.resolve(null)
   rest()
 
   const id = nextId++
   return new Promise((resolve) => {
-    const settle = (controls: RawControl[]): void => {
+    const settle = (answer: unknown): void => {
       clearTimeout(late)
       clearTimeout(stuck)
       waiting.delete(id)
-      resolve(controls)
+      resolve(answer)
     }
     // Late is not stuck. The caller moves on, and the helper is only replaced
     // if it never comes back at all.
-    const late = setTimeout(() => resolve([]), timeoutMs)
+    const late = setTimeout(() => resolve(null), timeoutMs)
     const stuck = setTimeout(() => {
-      settle([])
+      settle(null)
       if (helper === child) stopControlReader()
     }, STUCK_TIMEOUT_MS)
     waiting.set(id, settle)
-    child.stdin.write(`${id} ${process.pid} 0\n`)
+    child.stdin.write(`${id} ${process.pid} ${question}\n`)
   })
 }
 
 /** The top-left of a display in the physical pixels UI Automation speaks. */
-function physicalOrigin(displayId: number): { x: number; y: number } {
+export function physicalOrigin(displayId: number): { x: number; y: number } {
   const display = screen.getAllDisplays().find((one) => one.id === displayId) ?? screen.getPrimaryDisplay()
   return screen.dipToScreenPoint({ x: display.bounds.x, y: display.bounds.y })
 }
@@ -165,6 +181,37 @@ function onDisplay(raw: RawControl[], displayId: number): Control[] {
 export function readControls(timeoutMs = READ_TIMEOUT_MS): (capture: Capture) => Promise<Control[]> {
   const raw = readRaw(timeoutMs)
   return async (capture) => onDisplay(await raw, capture.info.displayId)
+}
+
+/**
+ * Everything a lesson needs to know: the window, its controls, what has the
+ * keyboard and where the text cursor is. Split in two like `readControls`.
+ */
+export function readScene(timeoutMs = READ_TIMEOUT_MS): (displayId: number) => Promise<Scene> {
+  const raw = ask('0 look', timeoutMs)
+  return async (displayId) => {
+    const answer = (await raw) as RawScene | null
+    if (!answer || typeof answer !== 'object') return EMPTY_SCENE
+    const origin = physicalOrigin(displayId)
+    const place = ([name, kind, x, y, width, height]: RawControl | [...RawControl, number]): Control => ({
+      name,
+      kind,
+      x: x - origin.x,
+      y: y - origin.y,
+      width,
+      height
+    })
+    const caret = answer.caret
+    return {
+      title: answer.title ?? '',
+      app: answer.app ?? '',
+      controls: (answer.controls ?? []).map((one) => ({ ...place(one), taskbar: one[6] === 1 })),
+      focus: answer.focus ? place(answer.focus) : null,
+      caret: caret
+        ? { x: caret[0] - origin.x, y: caret[1] - origin.y, width: caret[2], height: caret[3] }
+        : null
+    }
+  }
 }
 
 /** The same, for a replay, which takes no screenshot. */

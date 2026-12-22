@@ -1,6 +1,8 @@
-import { advanceHint } from '../../shared/teach'
 import type { ApprovalDecision } from '../../shared/types'
+import { noteStep, showStep, watched } from './coach'
+import { stopConfetti, throwConfetti } from './confetti'
 import { drawMarks } from './drawing'
+import { calm, morphText, SPRING } from './motion'
 
 const action = document.querySelector<HTMLSpanElement>('#action')!
 const step = document.querySelector<HTMLSpanElement>('#step')!
@@ -13,15 +15,6 @@ let pressTimer: number | undefined
 const HAND_HOLD_MS = 450
 let handUntil = 0
 
-const ghost = document.querySelector<HTMLDivElement>('#ghost')!
-const captionStep = document.querySelector<HTMLDivElement>('#caption-step')!
-const captionTitle = document.querySelector<HTMLDivElement>('#caption-title')!
-const captionDetail = document.querySelector<HTMLDivElement>('#caption-detail')!
-const captionHint = document.querySelector<HTMLDivElement>('#caption-hint')!
-
-/** Space the caption needs beside the ghost before it has to swap sides. */
-const CAPTION_MARGIN = { x: 380, y: 220 }
-
 /**
  * Space the "Argus · typing…" tag needs below-right of the pointer.
  *
@@ -31,17 +24,69 @@ const CAPTION_MARGIN = { x: 380, y: 220 }
  */
 const TAG_MARGIN = { x: 170, y: 56 }
 
-
 const marksLayer = document.querySelector<HTMLDivElement>('#marks')!
 
 window.argus.onMarks((marks) => drawMarks(marksLayer, marks))
 
-window.argus.onOverlayKind((kind) => {
+/** What the banner says. New words come up into place, and the pill makes room. */
+function say(words: string): void {
+  if (action.textContent === words) return
+  morphText(action, words)
+  if (calm() || action.offsetWidth === 0) return
+  action.animate(
+    [{ opacity: 0, transform: 'translateY(11px)' }, { opacity: 1, transform: 'none' }],
+    { duration: 380, easing: SPRING }
+  )
+}
+
+/** Turns the banner's eye to a place on the screen, or back to reading it. */
+const banner = document.querySelector<HTMLDivElement>('.banner')!
+let watching: number | undefined
+function lookAt(x: number, y: number): void {
+  const dx = x - window.innerWidth / 2
+  const dy = y - 40
+  const far = Math.hypot(dx, dy) || 1
+  const reach = Math.min(1, far / 240)
+  banner.style.setProperty('--look-x', `${((dx / far) * reach * 9).toFixed(1)}px`)
+  banner.style.setProperty('--look-y', `${((dy / far) * reach * 6).toFixed(1)}px`)
+  document.body.dataset['watching'] = 'true'
+  window.clearTimeout(watching)
+}
+
+function lookAway(after = 0): void {
+  window.clearTimeout(watching)
+  watching = window.setTimeout(() => {
+    document.body.dataset['watching'] = 'false'
+    banner.style.removeProperty('--look-x')
+    banner.style.removeProperty('--look-y')
+  }, after)
+}
+
+/** As long as the longest part of the entrance in overlay.html. */
+const ENTRANCE_MS = 1000
+let entrance: number | undefined
+
+window.argus.onOverlayKind((kind, fresh) => {
   document.body.dataset['kind'] = kind
+  if (kind === 'cheer') throwConfetti()
+  else stopConfetti()
+  if (fresh) {
+    lastMove = null
+    lookAway()
+    delete document.body.dataset['fresh']
+    void document.body.offsetWidth // from the start, whatever was going on
+    document.body.dataset['fresh'] = 'true'
+    window.clearTimeout(entrance)
+    entrance = window.setTimeout(() => delete document.body.dataset['fresh'], ENTRANCE_MS)
+  }
   // A drawing belongs to the answer it came with, not to the run after it.
   if (kind !== 'draw') drawMarks(marksLayer, null)
-  if (kind === 'teach') {
-    action.textContent = 'Argus is showing you how — it will not touch anything'
+  const teaching = kind === 'teach'
+  document.querySelector<HTMLElement>('#esc-hold')!.hidden = teaching
+  document.querySelector<HTMLElement>('#esc-ends')!.hidden = !teaching
+  document.querySelector('#todo-name')!.textContent = teaching ? 'Lesson plan' : 'To-do'
+  if (teaching) {
+    say('Argus is showing you how. You do the clicking')
     step.textContent = ''
   }
 })
@@ -52,26 +97,56 @@ let drivingText = 'Argus is controlling your PC'
 window.argus.onOverlayPaused((text) => {
   document.body.dataset['paused'] = text === null ? 'false' : 'true'
   if (text !== null) {
-    action.textContent = text
+    say(text)
     step.textContent = ''
     // The pointer marker follows a cursor the agent is no longer moving.
     pointer.hidden = true
   } else {
-    action.textContent = drivingText
+    say(drivingText)
   }
 })
 
 window.argus.onAgentStep(({ description, index, max }) => {
   drivingText = description
+  // In a lesson this is only ever said while the next step is being worked out.
+  document.body.dataset['thinking'] = 'true'
   if (document.body.dataset['paused'] === 'true') return
-  action.textContent = description
+  say(description)
   step.textContent = max > 0 ? `(step ${index}/${max})` : ''
 })
 
+/** Where the agent's pointer was a moment ago, and when. */
+let lastMove: { x: number; y: number; at: number } | null = null
+/** Shorter than this and the strokes would be dots. */
+const STROKE_PX = 9
+/** Longer than this between moves and it stopped on the way, or jumped. */
+const STROKE_MS = 130
+
+function streak(x: number, y: number): void {
+  const now = performance.now()
+  const from = lastMove
+  const length = from ? Math.hypot(x - from.x, y - from.y) : 0
+  if (from && now - from.at < STROKE_MS && length < STROKE_PX) return
+  lastMove = { x, y, at: now }
+  if (!from || now - from.at >= STROKE_MS || calm()) return
+  const stroke = document.createElement('div')
+  stroke.className = 'streak'
+  stroke.style.width = `${(length + 4).toFixed(1)}px`
+  // Not as a transform: the stroke thins out as it fades, and that would be
+  // applied to where it is as well.
+  stroke.style.translate = `${from.x}px ${from.y}px`
+  stroke.style.rotate = `${Math.atan2(y - from.y, x - from.x)}rad`
+  stroke.addEventListener('animationend', () => stroke.remove(), { once: true })
+  document.body.append(stroke)
+}
+
 window.argus.onAgentCursor(({ x, y, phase }) => {
   pointer.hidden = false
+  if (phase === 'move') streak(x, y)
+  lookAt(x, y)
+  lookAway(1100)
   pointer.style.transform = `translate3d(${x}px, ${y}px, 0)`
-  // Same rule as the Teach caption: swap to whichever side has room.
+  // Swap to whichever side has room.
   pointer.dataset['flipX'] = String(x + TAG_MARGIN.x > window.innerWidth)
   pointer.dataset['flipY'] = String(y + TAG_MARGIN.y > window.innerHeight)
 
@@ -106,37 +181,29 @@ window.argus.onAgentCursor(({ x, y, phase }) => {
 })
 
 window.argus.onTeachStep((event) => {
-  if (!event) {
-    ghost.hidden = true
-    return
-  }
-
-  const { step: lesson, x, y } = event
-
-  captionStep.textContent = `Step ${lesson.index}`
-  captionTitle.textContent = lesson.title
-  captionDetail.textContent = lesson.detail
-  captionDetail.hidden = !lesson.detail
-  captionHint.textContent = advanceHint(lesson.action)
-
-  // The caption hangs below-right by default; near an edge that would put it
-  // off screen, so it swaps to whichever side has room.
-  ghost.dataset['flipX'] = String(x + CAPTION_MARGIN.x > window.innerWidth)
-  ghost.dataset['flipY'] = String(y + CAPTION_MARGIN.y > window.innerHeight)
-  ghost.style.transform = `translate3d(${x}px, ${y}px, 0)`
-  ghost.hidden = false
-
-  action.textContent = lesson.title
-  step.textContent = `(step ${lesson.index})`
+  showStep(event)
+  const target = watched()
+  if (target) lookAt(target.x, target.y)
+  else lookAway()
+  if (!event) return
+  document.body.dataset['thinking'] = 'false'
+  say('Your turn')
+  step.textContent = ''
+})
+window.argus.onTeachNote((event) => {
+  noteStep(event)
+  const target = watched()
+  if (target) lookAt(target.x, target.y)
+  else lookAway()
 })
 
-/** One expanding ring at the click point, removed once it has played. */
+/** A splash at the click point, removed once it has played. */
 function ripple(x: number, y: number): void {
-  const ring = document.createElement('div')
-  ring.className = 'ripple'
-  ring.style.transform = `translate3d(${x}px, ${y}px, 0)`
-  ring.addEventListener('animationend', () => ring.remove(), { once: true })
-  document.body.append(ring)
+  const splash = document.createElement('div')
+  splash.className = 'ripple'
+  splash.style.transform = `translate3d(${x}px, ${y}px, 0)`
+  window.setTimeout(() => splash.remove(), 640)
+  document.body.append(splash)
 }
 
 // ---- To-do list ------------------------------------------------------------
@@ -223,7 +290,7 @@ window.argus.onApproval((request) => {
     approval.hidden = true
     approvalId = null
     document.body.dataset['approval'] = 'false'
-    if (bannerBeforeApproval) action.textContent = bannerBeforeApproval
+    if (bannerBeforeApproval) say(bannerBeforeApproval)
     window.argus.setOverlayInteractive(false)
     return
   }
@@ -240,7 +307,9 @@ window.argus.onApproval((request) => {
   approval.hidden = false
   document.body.dataset['approval'] = 'true'
   bannerBeforeApproval = action.textContent ?? ''
-  action.textContent = 'Argus is waiting for your OK'
+  say('Argus is waiting for your OK')
+  // Straight at the question, and at whoever has to answer it.
+  lookAt(window.innerWidth / 2, window.innerHeight)
   step.textContent = ''
 })
 

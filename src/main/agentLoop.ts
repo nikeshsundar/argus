@@ -27,7 +27,8 @@ import {
   noteOverlay,
   showOverlay,
   updateOverlay,
-  updateTodos
+  updateTodos,
+  unseen
 } from './overlayWindow'
 import { planTodos } from './providers/geminiPlan'
 import { createAgentProvider } from './providers'
@@ -231,9 +232,8 @@ export async function runAgentTask({
 
       // The overlay would otherwise sit in the screenshot and cover the very
       // UI the model needs to read.
-      hideOverlay()
       const readingControls = readControls()
-      const capture = await captureActiveDisplay()
+      const capture = await unseen(() => captureActiveDisplay())
       showOverlay()
 
       const batch = await session.next(

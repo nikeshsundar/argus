@@ -9,15 +9,64 @@
     -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' blob:; media-src 'self' blob:"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' blob:; media-src 'self' blob:; img-src 'self' data:"
     />
     <title>Argus</title>
     <link rel="stylesheet" href="./src/styles.css" />
   </head>
   <body>
     <main class="bar" id="bar">
+      <!-- Behind everything: the red light around the edge, then the glass. -->
+      <div class="glow" aria-hidden="true"></div>
+      <div class="glass" aria-hidden="true"><div class="glass-view" id="glass"></div></div>
+      <div class="ring" aria-hidden="true"></div>
+
       <div class="row">
-        <span class="grip" title="Drag to move"></span>
+        <span class="eye" title="Drag to move">
+          <svg viewBox="0 0 48 32" width="42" height="28" aria-hidden="true">
+            <defs>
+              <radialGradient id="iris" cx="36%" cy="32%" r="78%">
+                <stop offset="0" stop-color="#ff7a6e" />
+                <stop offset="0.45" stop-color="#ee2d22" />
+                <stop offset="1" stop-color="#8d0f09" />
+              </radialGradient>
+              <clipPath id="lids">
+                <path d="M2 16C9 5 16 2.5 24 2.5S39 5 46 16C39 27 32 29.5 24 29.5S9 27 2 16Z" />
+              </clipPath>
+            </defs>
+            <g class="lids">
+              <path
+                class="white"
+                d="M2 16C9 5 16 2.5 24 2.5S39 5 46 16C39 27 32 29.5 24 29.5S9 27 2 16Z"
+              />
+              <g clip-path="url(#lids)">
+                <g class="glance">
+                  <g class="look">
+                    <circle cx="24" cy="16" r="10.5" fill="url(#iris)" />
+                    <circle class="pupil" cx="24" cy="16" r="4.4" />
+                    <circle cx="20.4" cy="12.2" r="2" fill="#fff" fill-opacity="0.9" />
+                  </g>
+                </g>
+              </g>
+              <path
+                class="lid-line"
+                d="M2 16C9 5 16 2.5 24 2.5S39 5 46 16C39 27 32 29.5 24 29.5S9 27 2 16Z"
+              />
+            </g>
+          </svg>
+        </span>
+        <input
+          id="input"
+          type="text"
+          role="combobox"
+          aria-controls="options"
+          aria-expanded="false"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder="Ask anything, or tell me what to do"
+          aria-label="Ask Argus, or tell it what to do"
+        />
+        <canvas class="voice" id="voice" aria-hidden="true"></canvas>
         <button
           class="chip"
           id="chip"
@@ -27,35 +76,6 @@
           aria-label="Switch mode"
         >
           Agent
-        </button>
-        <input
-          id="input"
-          type="text"
-          autocomplete="off"
-          spellcheck="false"
-          placeholder="What do you want me to do?"
-        />
-        <button
-          id="mic"
-          class="mic"
-          type="button"
-          title="Click to record, click again to stop"
-          aria-label="Record"
-        >
-          <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
-            <path
-              d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z"
-              fill="currentColor"
-            />
-            <path
-              d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.9"
-              stroke-linecap="round"
-            />
-          </svg>
-          <span class="mic-level" id="mic-level"></span>
         </button>
         <button
           class="rec"
@@ -69,20 +89,44 @@
           <span class="rec-label" id="rec-label">10m</span>
           <span class="rec-stop">Stop</span>
         </button>
-        <button id="close" class="close" type="button" title="Close (Esc twice)">×</button>
+        <button id="slash" class="tool slash" type="button" title="Commands" aria-label="Commands">/</button>
+        <button
+          id="mic"
+          class="tool mic"
+          type="button"
+          title="Click to talk, click again when you are done"
+          aria-label="Talk"
+        >
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+            <path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z" fill="currentColor" />
+            <path
+              d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.9"
+              stroke-linecap="round"
+            />
+          </svg>
+          <span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+        </button>
+        <button id="close" class="tool close" type="button" title="Close (Esc)" aria-label="Close">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+            <path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+          </svg>
+        </button>
       </div>
 
-      <div class="thread" id="thread"></div>
-
-      <div class="status" id="status" hidden></div>
-
-      <ul class="options" id="options"></ul>
-
-      <div class="hints">
-        <span><kbd>↑</kbd><kbd>↓</kbd> pick</span>
-        <span><kbd>Enter</kbd> go</span>
-        <span><kbd>Esc</kbd> close</span>
-        <span class="hint-agent">type <kbd>/</kbd> for commands · drag to move</span>
+      <div class="body" id="body">
+        <div class="body-in" id="body-in">
+          <div class="thread" id="thread"></div>
+          <div class="status" id="status" role="status" hidden></div>
+          <ul class="options" id="options" role="listbox"></ul>
+          <div class="hints">
+            <span><kbd>↑</kbd><kbd>↓</kbd> choose</span>
+            <span><kbd>Enter</kbd> go</span>
+            <span><kbd>Esc</kbd> close</span>
+          </div>
+        </div>
       </div>
     </main>
     <script type="module" src="./src/main.ts"></script>

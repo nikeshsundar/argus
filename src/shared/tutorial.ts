@@ -64,15 +64,16 @@ export const TUTORIAL: TutorialPage[] = [
     tip: 'Start with "ask" to force it: ask open instagram'
   },
   {
-    title: 'The chip decides ties',
+    title: 'You pick how',
     body: [
-      'The chip on the left of the bar says what Enter will do before you',
-      'press it — Agent, Talk or Teach. It updates as you type.',
+      'As you type, a list opens under the bar. The top row is what Enter',
+      'will do; the others are different ways to handle the same words:',
+      'do it for me, just tell me, show me how. Pick one with ↑ ↓.',
       '',
-      'If it guessed wrong, click it. That pins the mode for this one',
-      'request, then it goes back to reading your wording.'
+      'The chip on the right names the mode — Agent, Talk or Teach. Click',
+      'it to pin the other one for this request.'
     ].join('\n'),
-    tip: 'Look at the chip before pressing Enter on anything destructive.'
+    tip: 'Look at the top row before pressing Enter on anything destructive.'
   },
   {
     title: 'Follow-up questions',
@@ -88,11 +89,13 @@ export const TUTORIAL: TutorialPage[] = [
     title: 'Teach Mode — learn it yourself',
     body: [
       'Agent Mode does the work and leaves you no wiser. Teach Mode is the',
-      'other trade: Argus draws a ghost cursor on your real screen, points at',
-      'each step, and waits while you do it.',
+      'other trade: Argus lights up the real button on your real screen, says',
+      'what it does and why, and waits while you do it.',
       '',
       '  teach me how to add a transition in davinci resolve',
-      '  walk me through creating a github repo'
+      '  walk me through creating a github repo',
+      '',
+      'Stuck on a step? Press the hotkey and ask. Tap Ctrl to move on, Esc ends it.'
     ].join('\n'),
     tip: 'Triggers: teach me · show me how · walk me through · guide me through'
   },

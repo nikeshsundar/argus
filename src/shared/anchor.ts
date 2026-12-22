@@ -1,16 +1,8 @@
 /**
- * Where to put a floating panel relative to the pointer.
+ * Where the bar opens.
  *
- * Argus used to open its bar at a fixed spot a quarter of the way down the
- * screen. That is a reasonable place for a window and the wrong place for an
- * answer: you press the hotkey while looking at the thing you are asking
- * about, and the reply arrives somewhere else, so every question costs a
- * glance across the display and back.
- *
- * Putting it beside the pointer means it appears where you are already
- * looking. The whole difficulty is the edges - a naive offset puts the panel
- * half off screen the moment you ask about something near a corner, which is
- * exactly where toolbars and close buttons live.
+ * In the upper middle of the screen, every time, the way Spotlight does. A bar
+ * that is always in the same place can be typed into without looking for it.
  */
 
 export interface Rect {
@@ -20,53 +12,19 @@ export interface Rect {
   height: number
 }
 
-export interface AnchorOptions {
-  cursor: { x: number; y: number }
-  panel: { width: number; height: number }
-  /** The usable area of the display, in the same coordinate space as `cursor`. */
-  bounds: Rect
-  /** Gap between pointer and panel. */
-  offset?: { x: number; y: number }
-}
+/** How far down the screen the bar sits, as a share of the usable height. */
+const DROP = 0.19
 
 /**
- * Below-right of the pointer by default: that corner is empty most of the
- * time, because a pointer is usually resting on the thing it just clicked
- * rather than below it.
- */
-export const DEFAULT_OFFSET = { x: 18, y: 22 }
-
-/**
- * Places the panel near the pointer, flipping rather than sliding when it
- * would overflow.
+ * Centred across, a fifth of the way down.
  *
- * Flipping matters: a panel that slides back inside the screen ends up on top
- * of the pointer, covering the very control being asked about. Flipping to the
- * other side keeps the pointer clear. Only if flipping does not fit either is
- * it clamped, because being slightly wrong beats being off screen.
+ * The bar grows downwards as answers arrive, so what matters is where its top
+ * is: high enough to leave room below, low enough to be where the eyes are.
  */
-export function anchorToCursor(options: AnchorOptions): { x: number; y: number } {
-  const { cursor, panel, bounds } = options
-  const offset = options.offset ?? DEFAULT_OFFSET
-
-  let x = cursor.x + offset.x
-  let y = cursor.y + offset.y
-
-  // Off the right edge - put it to the left of the pointer instead.
-  if (x + panel.width > bounds.x + bounds.width) {
-    const flipped = cursor.x - offset.x - panel.width
-    x = flipped >= bounds.x ? flipped : x
-  }
-
-  // Off the bottom - put it above the pointer instead.
-  if (y + panel.height > bounds.y + bounds.height) {
-    const flipped = cursor.y - offset.y - panel.height
-    y = flipped >= bounds.y ? flipped : y
-  }
-
+export function restingSpot(panel: { width: number; height: number }, bounds: Rect): { x: number; y: number } {
   return {
-    x: clamp(x, bounds.x, bounds.x + bounds.width - panel.width),
-    y: clamp(y, bounds.y, bounds.y + bounds.height - panel.height)
+    x: clamp(bounds.x + (bounds.width - panel.width) / 2, bounds.x, bounds.x + bounds.width - panel.width),
+    y: clamp(bounds.y + bounds.height * DROP, bounds.y, bounds.y + bounds.height - panel.height)
   }
 }
 
@@ -75,7 +33,7 @@ export function anchorToCursor(options: AnchorOptions): { x: number; y: number }
  *
  * A panel dragged somewhere deliberately should stay there - that is the
  * user overriding the default, and overriding it back every time they open it
- * would be worse than never having anchored at all.
+ * would be worse than never letting them move it.
  */
 export function fitsOnDisplay(position: { x: number; y: number }, panel: { width: number; height: number }, bounds: Rect): boolean {
   return (
@@ -84,6 +42,54 @@ export function fitsOnDisplay(position: { x: number; y: number }, panel: { width
     position.x + panel.width <= bounds.x + bounds.width &&
     position.y + panel.height <= bounds.y + bounds.height
   )
+}
+
+/** Room left round a mark for the pen stroke and the note written next to it. */
+const MARK_ROOM = { x: 24, y: 46 }
+
+/**
+ * Where the bar should be so that what Argus has just drawn can be seen.
+ *
+ * The bar always opens in the same place, so sooner or later the thing an
+ * answer points at is underneath it. The nearest clear spot wins, because the
+ * answer is being read while this happens. If nowhere is clear, the least
+ * covered spot does.
+ */
+export function stepAside(panel: Rect, marks: Rect[], bounds: Rect): { x: number; y: number } {
+  const keep = marks.map((mark) => ({
+    x: mark.x - MARK_ROOM.x,
+    y: mark.y - MARK_ROOM.y,
+    width: mark.width + MARK_ROOM.x * 2,
+    height: mark.height + MARK_ROOM.y * 2
+  }))
+  const covered = (at: { x: number; y: number }): number =>
+    keep.reduce((sum, rect) => sum + overlap({ ...panel, ...at }, rect), 0)
+
+  const here = { x: panel.x, y: panel.y }
+  if (covered(here) === 0) return here
+
+  // Any best spot touches the edge of a mark or of the screen on each axis, or
+  // has not moved along it at all.
+  const right = bounds.x + bounds.width - panel.width
+  const bottom = bounds.y + bounds.height - panel.height
+  const across = [here.x, bounds.x, right, ...keep.flatMap((r) => [r.x - panel.width, r.x + r.width])]
+  const down = [here.y, bounds.y, bottom, ...keep.flatMap((r) => [r.y - panel.height, r.y + r.height])]
+
+  let best = { at: here, covered: covered(here), far: 0 }
+  for (const x of across) {
+    for (const y of down) {
+      const at = { x: clamp(x, bounds.x, right), y: clamp(y, bounds.y, bottom) }
+      const next = { at, covered: covered(at), far: Math.hypot(at.x - here.x, at.y - here.y) }
+      if (next.covered < best.covered || (next.covered === best.covered && next.far < best.far)) best = next
+    }
+  }
+  return best.at
+}
+
+function overlap(a: Rect, b: Rect): number {
+  const width = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)
+  const height = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y)
+  return Math.max(0, width) * Math.max(0, height)
 }
 
 function clamp(value: number, low: number, high: number): number {

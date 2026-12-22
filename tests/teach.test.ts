@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { advanceHint, parseTeachRequest } from '../src/shared/teach'
+import { advanceHint, parseTeachRequest, TEACH_ACTIONS } from '../src/shared/teach'
 
 describe('parseTeachRequest', () => {
   it('recognises the ways people ask to be taught', () => {
@@ -65,14 +65,17 @@ describe('parseTeachRequest', () => {
 
 describe('advanceHint', () => {
   it('tells the learner how to move on, per kind of step', () => {
-    expect(advanceHint('click')).toMatch(/click it/i)
-    expect(advanceHint('type')).toMatch(/type it/i)
-    expect(advanceHint('look')).toMatch(/space/i)
+    expect(advanceHint({ action: 'click' })).toMatch(/click it/i)
+    expect(advanceHint({ action: 'double_click' })).toMatch(/double-click/i)
+    expect(advanceHint({ action: 'right_click' })).toMatch(/right-click/i)
+    expect(advanceHint({ action: 'type', text: 'dir', submit: true })).toMatch(/press enter/i)
+    expect(advanceHint({ action: 'type', text: 'dir', submit: false })).not.toMatch(/enter/i)
+    expect(advanceHint({ action: 'look' })).toMatch(/ctrl/i)
   })
 
-  it('always names a keyboard way out, so a missed click cannot trap them', () => {
-    for (const action of ['click', 'type', 'look'] as const) {
-      expect(advanceHint(action), action).toMatch(/space/i)
+  it('never asks for Space, which is a letter in most of what gets typed', () => {
+    for (const action of TEACH_ACTIONS) {
+      expect(advanceHint({ action }), action).not.toMatch(/space/i)
     }
   })
 })
