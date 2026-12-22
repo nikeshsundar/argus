@@ -419,6 +419,8 @@ kbd{
 /* ============================= INSTALL ============================= */
 .install-grid{ display:grid; grid-template-columns:.63fr .37fr; gap:44px; align-items:start; }
 @media (max-width:960px){ .install-grid{ grid-template-columns:1fr; } }
+/* Let the columns shrink, so a long command scrolls in its own box and not the whole page. */
+.install-grid > *, .step > *{ min-width:0; }
 .steps{ display:flex; flex-direction:column; gap:14px; }
 .step{
   display:grid; grid-template-columns:32px 1fr; gap:18px;
