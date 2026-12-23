@@ -1,4 +1,4 @@
-import { describeAction, type AgentAction, type ScreenSize } from './agent'
+import { describeAction, isPasted, type AgentAction, type ScreenSize } from './agent'
 import { glideDuration, PACES, type CursorPace } from './cursorPath'
 
 /**
@@ -155,6 +155,9 @@ export function suggestNames(name: string, list: Workflow[]): string[] {
 /** Pause after each action, matching what Agent Mode allows for the screen. */
 export const REPLAY_SETTLE_MS = 400
 
+/** A paste, however long the text: what inputSim leaves for the app to read it. */
+const PASTE_MS = 400
+
 /**
  * Roughly how long a replay will take, so the estimate can be shown up front.
  *
@@ -181,7 +184,7 @@ export function estimateMs(
       at = to
     }
     if (action.type === 'type' || action.type === 'typeInto') {
-      total += action.text.length * typeDelayMs
+      total += isPasted(action.text) ? PASTE_MS : action.text.length * typeDelayMs
     }
     if (action.type === 'wait') total += action.seconds * 1000
     // Launching a program waits for its first window, over in inputSim.
@@ -204,7 +207,7 @@ export function formatDuration(ms: number): string {
 /** One line per workflow, for the list. */
 export function describeWorkflow(flow: Workflow): string {
   const steps = `${flow.actions.length} step${flow.actions.length === 1 ? '' : 's'}`
-  const used = flow.runs === 0 ? 'never run' : `run ${flow.runs} times`
+  const used = flow.runs === 0 ? 'never run' : flow.runs === 1 ? 'run once' : `run ${flow.runs} times`
   return `${flow.name} - ${steps}, ${used} - "${flow.task}"`
 }
 

@@ -6,7 +6,7 @@ import { steerForModel } from '../shared/steer'
 import type { PreparedBlock } from '../shared/sop'
 import type { AgentStepEvent } from '../shared/types'
 import { loadAppIndex } from './appIndex'
-import { readControls, warmControlReader } from './controlReader'
+import { physicalOrigin, readControls, warmControlReader } from './controlReader'
 import { watchEscape } from './hotkey'
 import { executeAction } from './inputSim'
 import { gateAction } from './approval'
@@ -124,86 +124,94 @@ export async function runAgentTask({
   // action that is already running - not just be noticed before the next one.
   const control = new AbortController()
   const abort = (): void => control.abort()
+  if (signal.aborted) control.abort()
   signal.addEventListener('abort', abort, { once: true })
   const unwatch = watchEscape(() => {
     stoppedByUser = true
     control.abort()
   })
 
-  showOverlay()
-  void presentGhost()
-  // Ready by the time the first click needs it.
-  warmControlReader()
-
-  // The run's to-do list, and how far through it the agent is. The banner
-  // shows this instead of "step 7/50" - fifty is a safety ceiling, not the
-  // length of the task, so a count against it told the user nothing.
-  let todos: string[] = []
-  let progress = startTodos(todos)
-  const emit = (description: string): void => {
-    const event: AgentStepEvent = {
-      description,
-      index: 0,
-      max: 0,
-      ...(todos.length ? { todo: todoCount(progress) } : {})
-    }
-    updateOverlay(event)
-    onStep?.(event)
-  }
-  const showTodos = (): void => updateTodos(todos.length ? todoItems(progress) : null)
-
-  // Said up front, every run, so the user can see the protection is live
-  // before the agent touches anything - not discover it was off afterwards.
-  const badge = hasLimits(limits)
-    ? `${safetyBadge(settings.approvalMode)} · limits on`
-    : safetyBadge(settings.approvalMode)
-  updateTodos(null)
-
-  if (plan) {
-    emit(`${badge} — planning the steps…`)
-    const key = configuredKeys()[0]
-    todos = key
-      ? ((await planTodos({
-          task,
-          apiKey: key,
-          fallbackModels: ['gemini-flash-lite-latest', settings.agentModel],
-          signal: control.signal
-        })) ?? [])
-      : []
-    progress = startTodos(todos)
-    showTodos()
-  }
-  emit(todos.length ? `${badge} — ${todos.length} to-do${todos.length === 1 ? '' : 's'}: ${todos[0]}` : badge)
-
-  // The list goes to the agent too, so the plan it is measured against is
-  // the plan it follows.
-  const session = provider.startTask(
-    todos.length ? `${task}\n\n${todosForModel(todos)}` : task,
-    signal,
-    installedApps,
-    history,
-    limitsForModel(limits),
-    blocks
-  )
-  const performed: AgentAction[] = []
-  /** What the user has said since it started: from approval cards, or mid-run. */
-  const changes: string[] = []
-  const describedTask = (): string =>
-    changes.length ? `${task} — then: ${changes.join('; ')}` : task
-  /**
-   * Everything tried, working or not. `performed` holds only what succeeded,
-   * and a loop is made of actions that succeed perfectly while achieving
-   * nothing - so it cannot be spotted from that list.
-   */
-  const attempted: AgentAction[] = []
-
-  // The machine is the user's first. Touching the mouse or keyboard stands the
-  // agent down between steps; going quiet picks it back up.
-  const unwatchUser = watchUser()
-  const yielding = createYielding(control.signal)
+  // From the first moment, not from the first step. Planning takes seconds, and
+  // the hotkey pressed during them found no run to talk to - so it opened a
+  // fresh bar instead, which cancels whatever was running.
   const endSteering = steering.begin()
+  let unwatchUser = (): void => {}
 
   try {
+    showOverlay()
+    void presentGhost()
+    // Ready by the time the first click needs it.
+    warmControlReader()
+
+    // The run's to-do list, and how far through it the agent is. The banner
+    // shows this instead of "step 7/50" - fifty is a safety ceiling, not the
+    // length of the task, so a count against it told the user nothing.
+    let todos: string[] = []
+    let progress = startTodos(todos)
+    const emit = (description: string): void => {
+      const event: AgentStepEvent = {
+        description,
+        index: 0,
+        max: 0,
+        ...(todos.length ? { todo: todoCount(progress) } : {})
+      }
+      updateOverlay(event)
+      onStep?.(event)
+    }
+    const showTodos = (): void => updateTodos(todos.length ? todoItems(progress) : null)
+
+    // Said up front, every run, so the user can see the protection is live
+    // before the agent touches anything - not discover it was off afterwards.
+    const badge = hasLimits(limits)
+      ? `${safetyBadge(settings.approvalMode)} · limits on`
+      : safetyBadge(settings.approvalMode)
+    updateTodos(null)
+
+    if (plan) {
+      emit(`${badge} — planning the steps…`)
+      const key = configuredKeys()[0]
+      todos = key
+        ? ((await planTodos({
+            task,
+            apiKey: key,
+            fallbackModels: ['gemini-flash-lite-latest', settings.agentModel],
+            signal: control.signal
+          })) ?? [])
+        : []
+      progress = startTodos(todos)
+      showTodos()
+    }
+    emit(todos.length ? `${badge} — ${todos.length} to-do${todos.length === 1 ? '' : 's'}: ${todos[0]}` : badge)
+
+    // The list goes to the agent too, so the plan it is measured against is
+    // the plan it follows.
+    const session = provider.startTask(
+      todos.length ? `${task}\n\n${todosForModel(todos)}` : task,
+      // Ours, which Escape aborts too. On the caller's alone, Escape during a
+      // slow answer did nothing until that answer had arrived.
+      control.signal,
+      installedApps,
+      history,
+      limitsForModel(limits),
+      blocks
+    )
+    const performed: AgentAction[] = []
+    /** What the user has said since it started: from approval cards, or mid-run. */
+    const changes: string[] = []
+    const describedTask = (): string =>
+      changes.length ? `${task} — then: ${changes.join('; ')}` : task
+    /**
+     * Everything tried, working or not. `performed` holds only what succeeded,
+     * and a loop is made of actions that succeed perfectly while achieving
+     * nothing - so it cannot be spotted from that list.
+     */
+    const attempted: AgentAction[] = []
+
+    // The machine is the user's first. Touching the mouse or keyboard stands the
+    // agent down between steps; going quiet picks it back up.
+    unwatchUser = watchUser()
+    const yielding = createYielding(control.signal)
+
     let lastResults: string[] = []
 
     for (let step = 1; step <= MAX_STEPS; step++) {
@@ -236,11 +244,20 @@ export async function runAgentTask({
       const capture = await unseen(() => captureActiveDisplay())
       showOverlay()
 
-      const batch = await session.next(
-        capture.model.png,
-        lastResults,
-        notes.length > 0 ? steerForModel(notes) : undefined
-      )
+      let batch: AgentAction[]
+      try {
+        batch = await session.next(
+          capture.model.png,
+          lastResults,
+          notes.length > 0 ? steerForModel(notes) : undefined
+        )
+      } catch (error) {
+        if (!control.signal.aborted) throw error
+        batch = []
+      }
+      if (control.signal.aborted) {
+        return { ok: false, summary: `Stopped after ${step - 1} steps.`, actions: performed }
+      }
       lastResults = []
 
       // Decided before the user spoke, so none of it runs - a finish included.
@@ -258,6 +275,11 @@ export async function runAgentTask({
         // same screen the agent just did and asks whether it proves the claim.
         noteOverlay('Double-checking the result…')
         const verdict = await checkFinish(describedTask(), finish.summary, finish.evidence, capture.model.png, control.signal)
+        // Stopped during the check, which then has no verdict to give. That is
+        // not the same as having passed it.
+        if (control.signal.aborted) {
+          return { ok: false, summary: `Stopped after ${step - 1} steps.`, actions: performed }
+        }
         // Spoken up during the check. "Done" was an answer to the old task.
         if (steering.interrupted()) {
           lastResults = [INTERRUPTED]
@@ -476,7 +498,8 @@ async function perform(
       action,
       {
         width: capture.info.width,
-        height: capture.info.height
+        height: capture.info.height,
+        origin: physicalOrigin(capture.info.displayId)
       },
       signal
     )

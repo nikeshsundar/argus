@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { describeAction, MAX_BATCH, planBatch, toScreenPoint } from '../src/shared/agent'
+import { describeAction, isBrowserTitle, MAX_BATCH, planBatch, toScreenPoint } from '../src/shared/agent'
 
 const SCREEN = { width: 1920, height: 1080 }
 
@@ -93,5 +93,38 @@ describe('planBatch', () => {
     const plan = planBatch(Array.from({ length: MAX_BATCH + 2 }, () => click))
     expect(plan.actions).toHaveLength(MAX_BATCH)
     expect(plan.presets.filter(Boolean)).toHaveLength(2)
+  })
+})
+
+describe('toScreenPoint on a second monitor', () => {
+  it('lands on that monitor, not on the same spot of the first one', () => {
+    const right = { ...SCREEN, origin: { x: 1920, y: 0 } }
+    expect(toScreenPoint(500, 500, right)).toEqual({ x: 2880, y: 540 })
+  })
+
+  it('handles a monitor to the left or above, whose pixels are negative', () => {
+    const left = { ...SCREEN, origin: { x: -1920, y: -200 } }
+    expect(toScreenPoint(0, 0, left)).toEqual({ x: -1920, y: -200 })
+    expect(toScreenPoint(1000, 1000, left)).toEqual({ x: -1, y: 879 })
+  })
+})
+
+describe('isBrowserTitle', () => {
+  it('knows the browsers by how they sign their windows', () => {
+    for (const title of [
+      'Inbox (3) - Gmail - Google Chrome',
+      'New tab - Personal - Microsoft\u200b Edge',
+      'Example \u2014 Mozilla Firefox',
+      'Mozilla Firefox',
+      'Start - Brave'
+    ]) {
+      expect(isBrowserTitle(title), title).toBe(true)
+    }
+  })
+
+  it('is not fooled by the same words in other windows, where Delete deletes', () => {
+    for (const title of ['Chrome - File Explorer', 'old - opera - File Explorer', 'Knowledge.docx - Word', '', null]) {
+      expect(isBrowserTitle(title), String(title)).toBe(false)
+    }
   })
 })

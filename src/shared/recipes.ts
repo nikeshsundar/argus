@@ -78,6 +78,15 @@ export function extractEmails(text: string): string[] {
   return [...new Set(found.map((one) => one.toLowerCase()))]
 }
 
+/**
+ * Longest address handed to Windows to open.
+ *
+ * Electron documents 2081 characters as the most the Windows shell accepts. A
+ * few paragraphs of English come close, and in Hindi or Tamil every letter is
+ * nine characters once encoded, so two sentences are enough to pass it.
+ */
+export const MAX_OPENED_URL = 2000
+
 /** A Gmail compose window with everything already filled in. */
 export function gmailComposeUrl(mail: { to: string; subject: string; body: string }): string {
   const query = [

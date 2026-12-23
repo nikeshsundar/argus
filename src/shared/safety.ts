@@ -105,7 +105,7 @@ const RISKY_PATTERN = new RegExp(
  * pointer, where "Format" is a menu and "Share" only opens a dialog. A prompt
  * on every menu would teach people to click Allow without looking.
  */
-const COMMITTING_NAME =
+export const COMMITTING_NAME =
   /\b(send|post|publish|tweet|submit|pay|buy|purchase|check\s*out|place\s+(?:your\s+)?order|confirm|transfer|donate|subscribe|unsubscribe|delete|remove|erase|discard|uninstall|install|wipe|overwrite|deactivate|sign\s*out|log\s*out|shut\s*down|restart|authori[sz]e|approve)\b/i
 
 /**
@@ -172,6 +172,32 @@ const RISKY_KEYS: string[][] = [
   ['shift', 'delete'], // permanent delete, bypasses the Recycle Bin
   ['control', 'shift', 'delete']
 ]
+
+/** Keys that only move, select or look: nothing is different afterwards. */
+const MOVING_KEYS = /^(?:up|down|left|right|home|end|pageup|pagedown|tab|escape|esc|shift|ctrl|control)$/i
+
+/** Ctrl with one of these selects, copies, pastes, undoes, finds or formats text. */
+const EDITING_LETTERS = /^[acvxzyfbiukletrjn]$/i
+
+/**
+ * Keys that cannot commit anything, whatever they are said to be for.
+ *
+ * A list of what is harmless, not of what is dangerous. It used to be the other
+ * way round, and every key nobody had thought of went through unasked: Space,
+ * which presses the focused Send button as surely as Enter does, Ctrl+D, which
+ * deletes a file in Explorer, and "#", which deletes a mail in Gmail - even
+ * when the model itself had marked the step as sensitive.
+ */
+function harmlessKeys(keys: string[]): boolean {
+  const pressed = keys.map((key) => key.trim())
+  const others = pressed.filter((key) => !MOVING_KEYS.test(key))
+  if (others.length === 0) return true
+  return (
+    others.length === 1 &&
+    EDITING_LETTERS.test(others[0]!) &&
+    pressed.some((key) => /^(?:ctrl|control)$/i.test(key))
+  )
+}
 
 /** URLs that take money or credentials. */
 const RISKY_URL = /(checkout|\/pay|payment|billing|transfer|\/buy|purchase|password|signin|login)/i
@@ -256,7 +282,8 @@ export function riskOf(action: AgentAction): string | null {
  * Whether this action could send, submit or destroy anything by itself.
  *
  * Typing without Enter cannot, and neither can keys that only move, select or
- * copy. Clicks can - any button might be Send - so they always count.
+ * copy. Clicks can - any button might be Send - so they always count, and so
+ * does every key that is not known to be one of the harmless ones.
  */
 function canCommit(action: AgentAction): boolean {
   switch (action.type) {
@@ -265,10 +292,7 @@ function canCommit(action: AgentAction): boolean {
     case 'typeInto':
       return action.submit
     case 'keys':
-      return (
-        isRunDialog(action.keys) ||
-        action.keys.some((key) => /^(enter|return|delete|del|backspace|alt|f4)$/i.test(key.trim()))
-      )
+      return !harmlessKeys(action.keys)
     case 'scroll':
     case 'wait':
     case 'move':

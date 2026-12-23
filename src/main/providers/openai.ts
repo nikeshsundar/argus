@@ -65,7 +65,9 @@ export function createOpenAiProvider(options: { apiKey: string; model: string })
           'content-type': 'application/json',
           authorization: `Bearer ${apiKey}`
         },
-        body: JSON.stringify({ model, messages, stream: true, max_completion_tokens: 1024 })
+        // The model's reasoning counts against this cap as well as the answer.
+        // At 1024 GPT-5 could spend all of it thinking and say nothing.
+        body: JSON.stringify({ model, messages, stream: true, max_completion_tokens: 8192 })
       })
 
       if (!response.ok || !response.body) {
@@ -78,7 +80,7 @@ export function createOpenAiProvider(options: { apiKey: string; model: string })
 }
 
 interface ChatChunk {
-  choices?: { delta?: { content?: string } }[]
+  choices?: { delta?: { content?: string }; finish_reason?: string | null }[]
   error?: { message?: string }
 }
 
@@ -89,6 +91,7 @@ async function consumeStream(
   const decoder = new TextDecoder()
   let buffer = ''
   let answer = ''
+  let ranOut = false
 
   for await (const bytes of body as unknown as AsyncIterable<Uint8Array>) {
     buffer += decoder.decode(bytes, { stream: true }).replace(/\r/g, '')
@@ -108,6 +111,7 @@ async function consumeStream(
         const chunk = JSON.parse(payload) as ChatChunk
         if (chunk.error?.message) throw new Error(`OpenAI: ${chunk.error.message}`)
 
+        if (chunk.choices?.[0]?.finish_reason === 'length') ranOut = true
         const delta = chunk.choices?.[0]?.delta?.content
         if (!delta) continue
         answer += delta
@@ -116,6 +120,9 @@ async function consumeStream(
     }
   }
 
+  if (ranOut && !answer.trim()) {
+    throw new Error('The model used up its whole allowance thinking and never got to an answer. Try a shorter question.')
+  }
   return answer.trim()
 }
 

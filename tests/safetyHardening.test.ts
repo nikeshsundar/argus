@@ -52,3 +52,37 @@ describe('opening a dangerous scheme is asked about even with a tame purpose', (
     expect(needsApproval(open('https://docs.new'), 'sensitive').ask).toBe(false)
   })
 })
+
+describe('keys that commit something without being Enter', () => {
+  const keys = (pressed: string[], purpose?: string, sensitive?: boolean): AgentAction => ({
+    type: 'keys',
+    keys: pressed,
+    ...(purpose ? { purpose } : {}),
+    ...(sensitive ? { sensitive } : {})
+  })
+
+  it('asks before Space presses a focused button', () => {
+    expect(riskOf(keys(['space'], 'Send the email'))).toBe('Send the email')
+    expect(riskOf(keys(['space'], 'Press the focused button', true))).toBeTruthy()
+  })
+
+  it('asks before shortcuts that delete', () => {
+    expect(riskOf(keys(['control', 'd'], 'Delete the selected file'))).toBeTruthy()
+    expect(riskOf(keys(['#'], 'Delete this email'))).toBeTruthy()
+    expect(riskOf(keys(['e'], 'Archive it', true))).toBeTruthy()
+  })
+
+  it('does not ask about the same keys used for something routine', () => {
+    expect(riskOf(keys(['space'], 'Play the video'))).toBeNull()
+    expect(riskOf(keys(['space']))).toBeNull()
+    expect(riskOf(keys(['control', 's'], 'Save the document'))).toBeNull()
+  })
+
+  it('never asks about moving, selecting, copying or formatting', () => {
+    expect(riskOf(keys(['control', 'a'], 'Select the email to send', true))).toBeNull()
+    expect(riskOf(keys(['control', 'v'], 'Paste the post', true))).toBeNull()
+    expect(riskOf(keys(['Control', 'B'], 'Format the title in bold'))).toBeNull()
+    expect(riskOf(keys(['shift', 'tab'], 'Go back to the Send button'))).toBeNull()
+    expect(riskOf(keys(['control', 'shift', 'end'], 'Select everything to remove', true))).toBeNull()
+  })
+})

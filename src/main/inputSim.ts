@@ -1,6 +1,13 @@
 import { Key, keyboard } from '@nut-tree-fork/nut-js'
 import { clipboard, shell } from 'electron'
-import { isSpreadsheetTitle, toScreenPoint, type AgentAction, type ScreenSize } from '../shared/agent'
+import {
+  isBrowserTitle,
+  isPasted,
+  isSpreadsheetTitle,
+  toScreenPoint,
+  type AgentAction,
+  type ScreenArea
+} from '../shared/agent'
 import { activeWindowTitle } from './activeWindow'
 import { externalUrlBlockReason } from '../shared/urlSafety'
 import { launchApp } from './appIndex'
@@ -53,20 +60,23 @@ function resolveKey(name: string): Key | null {
   return null
 }
 
-/**
- * Longer than this, or spread over lines, and text is pasted, not typed.
- *
- * Typing a blog post key by key took minutes and did not survive the trip:
- * Google Docs turned "1. " into list items, autocorrect rewrote words, and one
- * stray focus change sent the rest of it somewhere else. A paste lands the
- * exact text in one keystroke. Short text is still typed, because watching a
- * URL or a search appear is how the user follows along.
- */
-const PASTE_THRESHOLD = 40
+/** Resolves early when the run is stopped, so Escape is never kept waiting. */
+function pause(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal?.aborted) return resolve()
+    const done = (): void => {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', done)
+      resolve()
+    }
+    const timer = setTimeout(done, ms)
+    signal?.addEventListener('abort', done, { once: true })
+  })
+}
 
 async function enterText(text: string, pace: keyof typeof PACES): Promise<string> {
   await markTyping()
-  if (text.length <= PASTE_THRESHOLD && !text.includes('\n')) {
+  if (!isPasted(text)) {
     keyboard.config.autoDelayMs = PACES[pace].typeDelayMs
     await keyboard.type(text)
     return 'ok'
@@ -95,7 +105,7 @@ async function enterText(text: string, pace: keyof typeof PACES): Promise<string
  */
 export async function executeAction(
   action: AgentAction,
-  screen: ScreenSize,
+  screen: ScreenArea,
   signal?: AbortSignal
 ): Promise<string> {
   const pace = loadSettings().cursorPace
@@ -154,7 +164,9 @@ export async function executeAction(
 
       // In a spreadsheet, Ctrl+A selects the whole sheet and the Delete below
       // would then clear it. Typing into a selected cell replaces it anyway.
-      const spreadsheet = isSpreadsheetTitle(await activeWindowTitle())
+      const title = await activeWindowTitle()
+      const spreadsheet = isSpreadsheetTitle(title)
+      if (signal?.aborted) return 'cancelled'
 
       // Replace what is in the field rather than adding to it. A click puts a
       // caret somewhere in the existing value; typing from there produced
@@ -167,6 +179,10 @@ export async function executeAction(
 
       const entered = await enterText(action.text, pace)
 
+      // Stopped while it was being typed: the text can still be deleted, but
+      // whatever Enter sends cannot be taken back.
+      if (signal?.aborted) return 'cancelled'
+
       if (action.submit) {
         // Kill the browser's inline autocompletion before committing.
         //
@@ -175,7 +191,7 @@ export async function executeAction(
         // you once visited. Enter accepts the completion, not what was typed,
         // and the agent lands somewhere it never asked for and cannot explain.
         // Delete removes the selected part and leaves exactly the typed text.
-        if (!spreadsheet) {
+        if (isBrowserTitle(title) && !spreadsheet) {
           await keyboard.pressKey(Key.Delete)
           await keyboard.releaseKey(Key.Delete)
           await new Promise((resolve) => setTimeout(resolve, 80))
@@ -209,10 +225,8 @@ export async function executeAction(
     }
 
     case 'wait':
-      await new Promise((resolve) =>
-        setTimeout(resolve, Math.min(10, Math.max(0, action.seconds)) * 1000)
-      )
-      return 'ok'
+      await pause(Math.min(10, Math.max(0, action.seconds)) * 1000, signal)
+      return signal?.aborted ? 'cancelled' : 'ok'
 
     case 'research':
       // Run by the agent loop, which has the model to hand the answer to. A

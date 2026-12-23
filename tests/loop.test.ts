@@ -115,3 +115,40 @@ describe('stuckSummary', () => {
     expect(summary).toContain('Tell me what to do differently')
   })
 })
+
+describe('actions that are meant to be repeated', () => {
+  const times = (action: AgentAction, count: number): AgentAction[] => Array.from({ length: count }, () => action)
+  const scroll: AgentAction = { type: 'scroll', direction: 'down', clicks: 5 }
+
+  it('lets the agent read a long page to the end', () => {
+    // Three scrolls used to end the task as "stuck", halfway down the article.
+    expect(isStuck(times(scroll, 3))).toBe(false)
+    expect(loopAdvice(times(scroll, 3))).toBeNull()
+  })
+
+  it('asks whether it is still moving before giving up', () => {
+    expect(loopAdvice(times(scroll, 5))).toContain('reached the end')
+    expect(isStuck(times(scroll, 9))).toBe(false)
+    expect(isStuck(times(scroll, 10))).toBe(true)
+  })
+
+  it('allows tabbing and arrowing through a form or a menu', () => {
+    expect(isStuck(times({ type: 'keys', keys: ['tab'] }, 4))).toBe(false)
+    expect(isStuck(times({ type: 'keys', keys: ['Shift', 'Tab'] }, 4))).toBe(false)
+    expect(isStuck(times({ type: 'keys', keys: ['down'] }, 6))).toBe(false)
+  })
+
+  it('still stops at three for keys that do something', () => {
+    expect(isStuck(times({ type: 'keys', keys: ['enter'] }, 3))).toBe(true)
+    expect(isStuck(times({ type: 'keys', keys: ['control', 'v'] }, 3))).toBe(true)
+  })
+
+  it('waits longer than three times, but not for ever', () => {
+    expect(isStuck(times({ type: 'wait', seconds: 10 }, 5))).toBe(false)
+    expect(isStuck(times({ type: 'wait', seconds: 10 }, 6))).toBe(true)
+  })
+
+  it('reports how often it really tried', () => {
+    expect(stuckSummary(times(scroll, 10))).toContain('10 times')
+  })
+})

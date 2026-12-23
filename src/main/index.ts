@@ -316,12 +316,13 @@ async function openOverRun(): Promise<void> {
  * combinations so the app is never left with no way to open it.
  */
 function setupHotkey(): string | null {
-  const configured = loadSettings().hotkey
+  const { hotkey: configured, hotkeyChosen } = loadSettings()
   for (const candidate of [configured, ...HOTKEY_FALLBACKS]) {
     if (!registerHotkey(candidate, () => void openRequestBar())) continue
     // Always write it back, so settings.json reflects the hotkey actually in
     // force rather than a superseded default that was migrated in memory.
-    updateSettings({ hotkey: candidate })
+    // A stand-in is not something the user picked, whatever it replaces was.
+    updateSettings({ hotkey: candidate, hotkeyChosen: hotkeyChosen && candidate === configured })
     return candidate
   }
   return null
@@ -351,7 +352,7 @@ function activeModelId(settings = loadSettings()): string {
     case 'openai':
       return settings.openaiModel
     case 'ollama':
-      return providerDefault('ollama')?.id ?? ''
+      return settings.ollamaModel
     default:
       return settings.geminiModel
   }
@@ -406,7 +407,7 @@ function handleAiModelCommand(text: string): SubmitResult | null {
       updateSettings({ talkProvider: 'openai', openaiModel: choice.id })
       break
     case 'ollama':
-      updateSettings({ talkProvider: 'ollama' })
+      updateSettings({ talkProvider: 'ollama', ollamaModel: choice.id })
       break
   }
 
@@ -474,6 +475,9 @@ function handleSlashCommand(text: string): SubmitResult | null {
     // Route by key format so pasting a Gemini key while Claude is selected
     // doesn't quietly store it in the wrong slot.
     const target = inferProviderFromKey(value) ?? settings.talkProvider
+    if (target === 'ollama') {
+      return fail('That does not look like a Gemini, Claude or OpenAI key, and Ollama does not need one.')
+    }
     saveKey(value, target)
     if (target === 'gemini') {
       const count = configuredKeys().length
@@ -607,7 +611,9 @@ function handleSlashCommand(text: string): SubmitResult | null {
         ? { claudeModel: id }
         : settings.talkProvider === 'openai'
           ? { openaiModel: id }
-          : { geminiModel: id }
+          : settings.talkProvider === 'ollama'
+            ? { ollamaModel: id }
+            : { geminiModel: id }
     )
     return ok(`${settings.talkProvider} model set to ${id}.`)
   }
@@ -619,7 +625,7 @@ function handleSlashCommand(text: string): SubmitResult | null {
       setupHotkey()
       return fail(`Windows wouldn't give up "${accelerator}". Still using ${loadSettings().hotkey}.`)
     }
-    updateSettings({ hotkey: accelerator })
+    updateSettings({ hotkey: accelerator, hotkeyChosen: true })
     refreshTray()
     return ok(`Hotkey is now ${accelerator}.`)
   }
@@ -1422,15 +1428,17 @@ async function runAgent(task: string): Promise<SubmitResult> {
  * microphone. Only the microphone is granted, and only to our own pages.
  */
 function allowMicrophone(): void {
-  session.defaultSession.setPermissionRequestHandler((_contents, permission, callback) => {
-    callback(permission === 'media')
+  session.defaultSession.setPermissionRequestHandler((_contents, permission, callback, details) => {
+    // "media" is the camera as well, which nothing here has a use for.
+    const camera = 'mediaTypes' in details && details.mediaTypes?.includes('video')
+    callback(permission === 'media' && !camera)
   })
 
   // Consulted synchronously, and separately from the request handler above.
   // Left unset it denies, and getUserMedia then fails before the request
   // handler is ever reached - looking exactly like a machine with no mic.
-  session.defaultSession.setPermissionCheckHandler((_contents, permission) => {
-    return permission === 'media'
+  session.defaultSession.setPermissionCheckHandler((_contents, permission, _origin, details) => {
+    return permission === 'media' && details.mediaType !== 'video'
   })
 }
 

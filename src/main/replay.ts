@@ -3,7 +3,7 @@ import { describeAction, type AgentAction, type ScreenSize } from '../shared/age
 import type { AgentStepEvent } from '../shared/types'
 import { REPLAY_SETTLE_MS, type Workflow } from '../shared/workflow'
 import { aimAction, lookTwice } from '../shared/controls'
-import { readControlsHere, warmControlReader } from './controlReader'
+import { physicalOrigin, readControlsHere, warmControlReader } from './controlReader'
 import { watchEscape } from './hotkey'
 import { executeAction } from './inputSim'
 import { gateAction } from './approval'
@@ -77,6 +77,8 @@ export async function replayWorkflow({
   onStep
 }: ReplayOptions): Promise<ReplayResult> {
   const size = activeScreenSize()
+  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+  const area = { ...size, origin: physicalOrigin(display.id) }
   const total = workflow.actions.length
 
   let stoppedByUser = false
@@ -146,7 +148,7 @@ export async function replayWorkflow({
       }
 
       try {
-        await asAgent(() => executeAction(action, size, control.signal))
+        await asAgent(() => executeAction(action, area, control.signal))
       } catch (error) {
         // A live agent would be told what went wrong and try something else.
         // A replay has nobody to tell, so carrying on would mean typing the

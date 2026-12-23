@@ -8,6 +8,7 @@ import {
   extractEmails,
   gmailComposeUrl,
   groundingSources,
+  MAX_OPENED_URL,
   normaliseTable,
   parseJsonObject,
   researchTablePrompt,
@@ -592,14 +593,26 @@ async function mail(
   if (!subject || !body) return { ok: false, summary: 'The email could not be written — try again.' }
 
   run.say('Opening Gmail with your email already written…')
-  await openAndWait(gmailComposeUrl({ to, subject, body }), /Compose Mail/i, 'Gmail', run.signal)
+  // Too long for a link, and the body is pasted in by the agent instead - by
+  // reference, so it is still exactly what was written.
+  const whole = gmailComposeUrl({ to, subject, body })
+  const fits = whole.length <= MAX_OPENED_URL
+  await openAndWait(
+    fits ? whole : gmailComposeUrl({ to, subject, body: '' }),
+    /Compose Mail/i,
+    'Gmail',
+    run.signal
+  )
   await sleep(1500, run.signal)
 
   // Sending is the one irreversible step, so it goes through the agent - and
   // with it the approval card, the limits and the completion check.
   const result = await runAgentTask({
-    task: `Send the email to ${to} with the subject "${subject}". It is already fully written in the open Gmail compose window - do not change anything. Click the Send button.`,
+    task: fits
+      ? `Send the email to ${to} with the subject "${subject}". It is already fully written in the open Gmail compose window - do not change anything. Click the Send button.`
+      : `Send the email to ${to} with the subject "${subject}". The open Gmail compose window has the recipient and the subject filled in, and an empty message. Click inside the message, paste the prepared text block, check that it is all there, then click the Send button. Do not change anything else.`,
     signal: run.signal,
+    ...(fits ? {} : { blocks: [{ id: 'body', title: 'email message', text: body }] }),
     // One click: a planned list would be a single line that cost a request.
     plan: false,
     ...(onStep ? { onStep } : {})
@@ -676,7 +689,10 @@ async function meet(
     location: typeof raw?.['location'] === 'string' ? raw['location'].trim() : '',
     guests
   }
-  const url = meeting.title ? calendarUrl(meeting, timeZone) : null
+  const full = meeting.title ? calendarUrl(meeting, timeZone) : null
+  // The one line of description is the part a meeting can do without.
+  const url =
+    full && full.length > MAX_OPENED_URL ? calendarUrl({ ...meeting, description: '' }, timeZone) : full
   if (!url) return { ok: false, summary: "I couldn't work out when that meeting is — try e.g. /meet tomorrow 4pm with priya@example.com" }
 
   const when = describeWhen(meeting.start)

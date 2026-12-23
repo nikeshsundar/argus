@@ -150,3 +150,65 @@ describe('healLimits', () => {
     expect(healLimits(undefined)).toEqual(NO_LIMITS)
   })
 })
+
+describe('the fence holds', () => {
+  it('goes by the name on the button, not only by what the model calls it', () => {
+    const mislabelled: AgentAction = { ...click('Confirm the change'), presses: 'Delete' } as AgentAction
+    expect(checkLimits(mislabelled, limits({ never: ['delete'] }), inWindow(null))).toMatch(/Deleting/)
+    const download: AgentAction = { ...click('Open the file'), presses: 'Download' } as AgentAction
+    expect(checkLimits(download, limits({ never: ['download'] }), inWindow(null))).toMatch(/Downloading/)
+  })
+
+  it('leaves menus alone that only share a word with something forbidden', () => {
+    const menu: AgentAction = { ...click('Open the menu at the top'), presses: 'Format' } as AgentAction
+    expect(checkLimits(menu, limits({ never: ['delete', 'post'] }), inWindow(null))).toBeNull()
+  })
+
+  it('matches whole words in a window title', () => {
+    expect(checkLimits(click('Click it'), limits({ apps: ['word'] }), inWindow('Password Manager'))).toBeTruthy()
+    expect(checkLimits(click('Click it'), limits({ apps: ['edge'] }), inWindow('Knowledge base - Notepad'))).toBeTruthy()
+    expect(checkLimits(click('Click it'), limits({ apps: ['word'] }), inWindow('Letter.docx - Word'))).toBeNull()
+    expect(checkLimits(click('Click it'), limits({ apps: ['notepad++'] }), inWindow('a.txt - Notepad++'))).toBeNull()
+  })
+
+  it('keeps "google docs" from meaning every Google Chrome window', () => {
+    const set = parseLimitsCommand('/limits apps google docs', NO_LIMITS)
+    const chosen = set.kind === 'set' ? set.limits : NO_LIMITS
+    expect(chosen.apps).toEqual(['google docs'])
+    expect(checkLimits(click('Click it'), chosen, inWindow('YouTube - Google Chrome'))).toBeTruthy()
+    expect(checkLimits(click('Click it'), chosen, inWindow('Notes - Google Docs - Google Chrome'))).toBeNull()
+  })
+
+  it('still reads a list written with spaces', () => {
+    const apps = (text: string): unknown => {
+      const set = parseLimitsCommand(`/limits apps ${text}`, NO_LIMITS)
+      return set.kind === 'set' && set.limits.apps
+    }
+    expect(apps('chrome gmail')).toEqual(['chrome', 'gmail'])
+    expect(apps('File Explorer spotify')).toEqual(['File Explorer', 'spotify'])
+    expect(apps('adobe photoshop, chrome')).toEqual(['adobe photoshop', 'chrome'])
+  })
+})
+
+describe('what counts as typing an address', () => {
+  const onlyMail = limits({ sites: ['gmail.com'] })
+  const into = (text: string): AgentAction => ({ type: 'typeInto', x: 1, y: 1, text, submit: true })
+
+  it('does not take prices, versions and file names for sites', () => {
+    for (const text of ['12.50', '3.14', '1.2.3', 'report.pdf', 'photo.final.JPG', 'priya.k@example.com']) {
+      expect(checkLimits(into(text), onlyMail, inWindow(null)), text).toBeNull()
+    }
+  })
+
+  it('takes everything a browser would open for one', () => {
+    for (const text of ['evil.com', 'evil.com:8080/x', 'evil.com?a=1', 'evil.zip', '10.0.0.1', '\u0435vil.com']) {
+      expect(checkLimits(into(text), onlyMail, inWindow(null)), text).toBeTruthy()
+    }
+    expect(checkLimits(into('mail.gmail.com/inbox'), onlyMail, inWindow(null))).toBeNull()
+  })
+
+  it('counts an address typed on its own, to be entered a step later', () => {
+    expect(checkLimits({ type: 'type', text: 'evil.com' }, onlyMail, inWindow(null))).toMatch(/evil\.com/)
+    expect(checkLimits({ type: 'type', text: 'See evil.com for more.' }, onlyMail, inWindow(null))).toBeNull()
+  })
+})

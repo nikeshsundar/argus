@@ -2,6 +2,24 @@ import Anthropic from '@anthropic-ai/sdk'
 import { TALK_SYSTEM_PROMPT } from './prompt'
 import { ProviderUnavailableError, type VisionProvider, type VisionRequest } from './types'
 
+type Optional = 'effort' | 'fallbacks'
+
+/**
+ * Optional settings a model has turned down, so it is only asked once.
+ *
+ * Not every model takes them: Haiku 4.5 has no effort setting, and Sonnet 5 no
+ * fallbacks. Sent anyway, the API refuses the whole question. Any model id can
+ * be set with "/model", so this goes by what the API says, not by a list.
+ */
+const turnedDown = new Map<string, Set<Optional>>()
+
+/** Which optional setting an error is about, if it is about one. */
+function refusedSetting(error: unknown): Optional | null {
+  if (!(error instanceof Anthropic.BadRequestError)) return null
+  if (/fallback/i.test(error.message)) return 'fallbacks'
+  return /effort|output_config/i.test(error.message) ? 'effort' : null
+}
+
 export function createClaudeProvider(options: { apiKey: string; model: string }): VisionProvider {
   if (!options.apiKey) {
     throw new ProviderUnavailableError(
@@ -45,24 +63,39 @@ export function createClaudeProvider(options: { apiKey: string; model: string })
             : [{ type: 'text', text: prompt }]
       })
 
-      try {
+      const without = turnedDown.get(options.model) ?? new Set<Optional>()
+      turnedDown.set(options.model, without)
+
+      const answer = async (): Promise<Anthropic.Beta.BetaMessage> => {
         const stream = client.beta.messages.stream(
           {
             model: options.model,
             max_tokens: 4096,
             system: TALK_SYSTEM_PROMPT,
             // Screen questions are quick lookups - low effort keeps the bar responsive.
-            output_config: { effort: 'low' },
+            ...(without.has('effort') ? {} : { output_config: { effort: 'low' as const } }),
             // A screenshot can trip a safety classifier; fall back rather than dead-end.
-            betas: ['server-side-fallback-2026-07-01'],
-            fallbacks: 'default',
+            ...(without.has('fallbacks')
+              ? {}
+              : { betas: ['server-side-fallback-2026-07-01' as const], fallbacks: 'default' as const }),
             messages
           },
           { signal }
         )
-
         stream.on('text', onDelta)
-        const final = await stream.finalMessage()
+        try {
+          return await stream.finalMessage()
+        } catch (error) {
+          const setting = refusedSetting(error)
+          // Refused before a word was written, so asking again repeats nothing.
+          if (!setting || without.has(setting)) throw error
+          without.add(setting)
+          return await answer()
+        }
+      }
+
+      try {
+        const final = await answer()
 
         if (final.stop_reason === 'refusal') {
           throw new Error("Claude declined to answer about this screen's contents.")

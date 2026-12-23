@@ -34,9 +34,13 @@ export const SILENCE_PEAK = 0.02
  *
  * Guards the same failure from the other end: digits and punctuation alone are
  * what silence comes back as, and neither is worth spending an agent run on.
+ *
+ * A word in any script. This once looked for a-z only, and everything said in
+ * Tamil or Hindi was heard, transcribed and then thrown away. The second
+ * character may be a mark: that is how a vowel is written after a consonant.
  */
 export function hasWords(text: string): boolean {
-  return /[a-z]{2,}/i.test(text)
+  return /\p{L}[\p{L}\p{M}]/u.test(text)
 }
 
 /**

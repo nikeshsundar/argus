@@ -3,6 +3,7 @@ import { configuredKeys } from '../geminiKeys'
 import { loadSettings } from '../settingsStore'
 import { createClaudeProvider } from './claude'
 import { createGeminiProvider } from './gemini'
+import { createOllamaProvider } from './ollama'
 import { createOpenAiProvider } from './openai'
 import { createGeminiAgentProvider } from './geminiAgent'
 import { createGeminiRecallProvider, type RecallProvider } from './geminiRecall'
@@ -33,11 +34,14 @@ export function createTalkProvider(): VisionProvider {
         model: settings.openaiModel
       })
 
+    case 'ollama':
+      return createOllamaProvider({ host: settings.ollamaHost, model: settings.ollamaModel })
+
     default:
-      // Ollama is on the menu but has no vision implementation yet. Saying so
-      // beats a provider that silently answers nothing.
+      // Only a settings file edited by hand gets here. Saying so beats a
+      // provider that silently answers nothing.
       throw new ProviderUnavailableError(
-        `Talk Mode cannot use ${settings.talkProvider} yet. Pick another with "/aimodel".`
+        `Talk Mode cannot use ${String(settings.talkProvider)}. Pick another with "/aimodel".`
       )
   }
 }

@@ -16,6 +16,7 @@ import type {
   TeachStepEvent,
   TodoItem
 } from '../shared/types'
+import { physicalOrigin } from './controlReader'
 import { setOverlayInteractiveState } from './overlayState'
 import { agentIsActing } from './userPresence'
 
@@ -31,6 +32,8 @@ let overlayKind: OverlayKind = 'agent'
  */
 let origin = { x: 0, y: 0 }
 let scaleFactor = 1
+/** The same corner in physical pixels. Not `origin * scaleFactor` once two displays differ in scale. */
+let physical = { x: 0, y: 0 }
 
 /**
  * A transparent, click-through frame drawn over the active display while the
@@ -105,6 +108,7 @@ export function showOverlay(kind: OverlayKind = 'agent', displayId?: number): vo
     screen.getAllDisplays().find((one) => one.id === displayId) ??
     screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
   origin = { x: display.bounds.x, y: display.bounds.y }
+  physical = physicalOrigin(display.id)
   scaleFactor = display.scaleFactor
   overlay.setBounds(display.bounds)
   if (overlayReady) {
@@ -190,6 +194,7 @@ export function showMarks(marks: PlacedMark[], displayId: number): Rect[] {
   overlayKind = 'draw'
   overlayRequested = true
   origin = { x: display.bounds.x, y: display.bounds.y }
+  physical = physicalOrigin(display.id)
   scaleFactor = display.scaleFactor
   overlay.setBounds(display.bounds)
   marksShown = marks.map((mark) => ({
@@ -305,8 +310,8 @@ export function updateOverlay(event: AgentStepEvent): void {
 export function reportCursor(x: number, y: number, phase: AgentCursorEvent['phase']): void {
   if (!overlayReady || !win || win.isDestroyed() || !win.isVisible()) return
   win.webContents.send('argus:agent-cursor', {
-    x: x / scaleFactor - origin.x,
-    y: y / scaleFactor - origin.y,
+    x: (x - physical.x) / scaleFactor,
+    y: (y - physical.y) / scaleFactor,
     phase
   } satisfies AgentCursorEvent)
 }

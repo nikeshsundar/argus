@@ -286,6 +286,9 @@ const PASTE_BLOCK_DECLARATION = {
   }
 }
 
+/** Times a turn with nothing in it is asked for again. */
+const EMPTY_RETRIES = 2
+
 interface Content {
   role: 'user' | 'model'
   parts: unknown[]
@@ -402,26 +405,45 @@ export function createGeminiAgentProvider(options: {
 
           // Streamed, so the deadline covers the model starting to answer and
           // a step that writes a whole email is allowed to finish writing it.
-          const payload = await requestStep({
-            apiKey: options.apiKey,
-            model: options.model,
-            // A task should not fail because the quick model is busy;
-            // the Talk model is slower at this but it answers.
-            fallbackModels: options.fallbackModels ?? [],
-            timeoutMs: STEP_TIMEOUT_MS,
-            signal,
-            thinking: 'low',
-            onRetry: (attempt, of) => noteOverlay(`Gemini is slow right now — retrying (${attempt}/${of})…`),
-            body: {
-              systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-              contents,
-              tools: [{ functionDeclarations: declarations }],
-              toolConfig: { functionCallingConfig: { mode: 'ANY' } },
-              generationConfig: { temperature: 0 }
-            }
-          })
+          const ask = async (): Promise<GeminiPart[]> => {
+            const payload = await requestStep({
+              apiKey: options.apiKey,
+              model: options.model,
+              // A task should not fail because the quick model is busy;
+              // the Talk model is slower at this but it answers.
+              fallbackModels: options.fallbackModels ?? [],
+              timeoutMs: STEP_TIMEOUT_MS,
+              signal,
+              thinking: 'low',
+              onRetry: (attempt, of) => noteOverlay(`Gemini is slow right now — retrying (${attempt}/${of})…`),
+              body: {
+                systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+                contents,
+                tools: [{ functionDeclarations: declarations }],
+                toolConfig: { functionCallingConfig: { mode: 'ANY' } },
+                generationConfig: { temperature: 0 }
+              }
+            })
+            return payload.candidates?.[0]?.content?.parts ?? []
+          }
+          const saysNothing = (reply: GeminiPart[]): boolean =>
+            !reply.some((part) => part.functionCall || (!part.thought && part.text?.trim()))
 
-          const parts = payload.candidates?.[0]?.content?.parts ?? []
+          let parts = await ask()
+          // Gemini drops a function call it wrote badly and sends the turn
+          // without it. That used to count as "finished", and with nobody free
+          // to check it the run ended there and was reported as a success.
+          for (let again = 0; saysNothing(parts); again++) {
+            if (again >= EMPTY_RETRIES) {
+              throw new Error('Gemini kept answering without choosing a step, so I stopped where I was. Ask again to carry on.')
+            }
+            if (again === 0) {
+              contents[contents.length - 1]!.parts.push({
+                text: 'Your last reply contained no function call. Reply with exactly one valid function call.'
+              })
+            }
+            parts = await ask()
+          }
           const calls = parts
             .map((part: GeminiPart) => part.functionCall)
             .filter((call): call is NonNullable<GeminiPart['functionCall']> => Boolean(call))
@@ -437,7 +459,7 @@ export function createGeminiAgentProvider(options: {
             if (parts.length > 0) contents.push({ role: 'model', parts })
             pending = []
             return [
-              { type: 'done', summary: text || 'The model stopped without choosing an action.' }
+              { type: 'done', summary: text }
             ]
           }
 

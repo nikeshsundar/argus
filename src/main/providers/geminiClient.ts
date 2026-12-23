@@ -218,7 +218,7 @@ export async function callGemini(options: {
   )
 
   let response = await attempt(candidates[0]!, { ...options, hasAlternatives: candidates.length > 1 })
-  noteAvailability(candidates[0]!, response.status)
+  noteAvailability(candidates[0]!, response)
   if (response.ok) options.onModelChosen?.(candidates[0]!)
 
   // Move down the chain on anything another model could fix: busy (503), an
@@ -230,7 +230,7 @@ export async function callGemini(options: {
       ...options,
       hasAlternatives: next < candidates.length - 1
     })
-    noteAvailability(candidates[next]!, response.status)
+    noteAvailability(candidates[next]!, response)
     if (response.ok) options.onModelChosen?.(candidates[next]!)
   }
 
@@ -242,7 +242,7 @@ export async function callGemini(options: {
     const replacement = pickReplacement(available, candidates)
     if (replacement) {
       const retried = await attempt(replacement, { ...options, hasAlternatives: false })
-      noteAvailability(replacement, retried.status)
+      noteAvailability(replacement, retried)
       if (retried.ok) options.onModelChosen?.(replacement)
       if (retried.ok || retried.status !== 404) return retried
     }
@@ -310,8 +310,11 @@ async function listAvailableModels(apiKey: string, signal?: AbortSignal): Promis
 }
 
 /** Remembers which models are refusing, so the next call skips them. */
-function noteAvailability(model: string, status: number): void {
-  if (status !== 503) {
+function noteAvailability(model: string, response: Response): void {
+  // No connection says nothing about the model. Resting it for that meant a
+  // moment without Wi-Fi was followed by minutes on a weaker one.
+  if (response.headers.get('x-argus-network-error')) return
+  if (response.status !== 503) {
     // Answering clears the record entirely: a model that is back should get
     // the short cooldown again if it stumbles later, not the long one it
     // earned during an outage that is over.
@@ -579,9 +582,15 @@ const STEP_TOTAL_MS = 90_000
 /** Waits before retrying a step that failed for a reason that passes. */
 const STEP_RETRY_WAITS_MS = [1500, 3500]
 
-/** Failures that are about the moment, not the request - worth one more go. */
-function isTransient(message: string): boolean {
-  return /overloaded|unavailable|internal|deadline|timeout|timed out|terminated|fetch failed|network|socket|ECONN|503|500|slowly|busy/i.test(
+/**
+ * Failures that are about the moment, not the request - worth one more go.
+ *
+ * The JSON ones are an answer cut off on its way here. Worded as Node words
+ * them, because "Invalid JSON payload" is Google refusing what was sent, and it
+ * will refuse it again.
+ */
+export function isTransient(message: string): boolean {
+  return /overloaded|unavailable|internal|not valid JSON|JSON input|in JSON at|deadline|timeout|timed out|terminated|fetch failed|network|socket|ECONN|503|500|slowly|busy/i.test(
     message
   )
 }

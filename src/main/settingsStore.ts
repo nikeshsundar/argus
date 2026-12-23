@@ -1,6 +1,5 @@
 import { app, safeStorage } from 'electron'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 
 import type { CursorPace } from '../shared/cursorPath'
 import { DEFAULT_APPROVAL_MODE, type ApprovalMode } from '../shared/safety'
@@ -16,12 +15,18 @@ import {
   type VoiceMode
 } from '../shared/speech'
 import type { ProviderName } from '../shared/types'
+import { readJsonFile, writeJsonFile } from './jsonFile'
 
 export type { ProviderName }
 
 export interface Settings {
   /** Electron accelerator string for the global hotkey. */
   hotkey: string
+  /**
+   * Whether that was picked with "/hotkey". An old default is moved on to the
+   * new one at start-up; the same keys chosen by hand are left alone.
+   */
+  hotkeyChosen: boolean
   /** Provider used for Talk Mode. Agent Mode always requires Claude. */
   talkProvider: ProviderName
   claudeModel: string
@@ -58,6 +63,8 @@ export interface Settings {
   /** Model used when Talk Mode is on OpenAI. Each provider keeps its own. */
   openaiModel: string
   ollamaHost: string
+  /** Model used when Talk Mode is on Ollama. It has to be one that can see. */
+  ollamaModel: string
   /** How visibly Agent Mode moves the pointer and types. */
   cursorPace: CursorPace
   /**
@@ -87,6 +94,7 @@ export interface Settings {
  */
 const DEFAULTS: Settings = {
   hotkey: 'Alt+`',
+  hotkeyChosen: false,
   talkProvider: 'gemini',
   claudeModel: 'claude-opus-5',
   claudeApiKey: '',
@@ -98,6 +106,7 @@ const DEFAULTS: Settings = {
   openaiApiKey: '',
   openaiModel: 'gpt-5',
   ollamaHost: 'http://127.0.0.1:11434',
+  ollamaModel: 'llama3.2-vision',
   cursorPace: 'natural',
   memoryEnabled: false,
   memoryMinutes: DEFAULT_MINUTES,
@@ -172,10 +181,11 @@ const SUPERSEDED_HOTKEYS = ['Control+Space', 'Control+Shift+Space', 'Super+`']
 export function loadSettings(): Settings {
   if (cache) return cache
   try {
-    const raw = readFileSync(settingsPath(), 'utf8')
-    const stored = { ...DEFAULTS, ...(JSON.parse(raw) as Partial<Settings>) }
+    const stored = { ...DEFAULTS, ...(readJsonFile(settingsPath()) as Partial<Settings> | null) }
     // Move users off a previous default rather than stranding them on it.
-    if (SUPERSEDED_HOTKEYS.includes(stored.hotkey)) stored.hotkey = DEFAULTS.hotkey
+    if (stored.hotkeyChosen !== true && SUPERSEDED_HOTKEYS.includes(stored.hotkey)) {
+      stored.hotkey = DEFAULTS.hotkey
+    }
     if (!Array.isArray(stored.geminiApiKeys)) stored.geminiApiKeys = []
     stored.limits = healLimits(stored.limits)
     if (!['sensitive', 'every', 'off'].includes(stored.approvalMode)) {
@@ -196,8 +206,8 @@ export function loadSettings(): Settings {
     stored.geminiApiKeys = stored.geminiApiKeys.map(decryptSecret).filter(Boolean)
     cache = healModelNames(stored)
   } catch {
-    // No settings file yet (first run), or it is unreadable/corrupt - fall back
-    // to defaults rather than failing to start.
+    // Readable, but holding something no settings file should - fall back to
+    // defaults rather than failing to start.
     cache = { ...DEFAULTS }
   }
   return cache
@@ -234,8 +244,6 @@ function healModelNames(settings: Settings): Settings {
 export function updateSettings(patch: Partial<Settings>): Settings {
   const next = { ...loadSettings(), ...patch }
   cache = next // in memory the keys stay plain text; only the disk copy is wrapped
-  const file = settingsPath()
-  mkdirSync(dirname(file), { recursive: true })
   const onDisk = {
     ...next,
     geminiApiKey: encryptSecret(next.geminiApiKey),
@@ -243,7 +251,7 @@ export function updateSettings(patch: Partial<Settings>): Settings {
     openaiApiKey: encryptSecret(next.openaiApiKey),
     geminiApiKeys: next.geminiApiKeys.map(encryptSecret)
   }
-  writeFileSync(file, JSON.stringify(onDisk, null, 2), 'utf8')
+  writeJsonFile(settingsPath(), JSON.stringify(onDisk, null, 2))
   return next
 }
 
@@ -251,7 +259,7 @@ export function updateSettings(patch: Partial<Settings>): Settings {
 export function isProviderConfigured(settings: Settings = loadSettings()): boolean {
   switch (settings.talkProvider) {
     case 'gemini':
-      return Boolean(settings.geminiApiKey || process.env['GEMINI_API_KEY'])
+      return Boolean(settings.geminiApiKey || settings.geminiApiKeys.length || process.env['GEMINI_API_KEY'])
     case 'openai':
       return Boolean(settings.openaiApiKey || process.env['OPENAI_API_KEY'])
     case 'claude':

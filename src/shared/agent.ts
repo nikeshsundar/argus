@@ -151,16 +151,28 @@ export interface ScreenSize {
   height: number
 }
 
-/** Maps a normalised 0-1000 coordinate onto a physical screen pixel. */
+/**
+ * A display, and where it sits on the desktop.
+ *
+ * `origin` is its top-left corner in physical pixels: (0,0) for the primary
+ * display, and anything - negative included - for the others. The mouse is
+ * moved in desktop pixels, so leaving it out sends every click meant for a
+ * second monitor to the same spot on the first one.
+ */
+export interface ScreenArea extends ScreenSize {
+  origin?: { x: number; y: number }
+}
+
+/** Maps a normalised 0-1000 coordinate onto a physical desktop pixel. */
 export function toScreenPoint(
   x: number,
   y: number,
-  screen: ScreenSize
+  screen: ScreenArea
 ): { x: number; y: number } {
   const clamp = (value: number): number => Math.min(1000, Math.max(0, value))
   return {
-    x: Math.round((clamp(x) / 1000) * (screen.width - 1)),
-    y: Math.round((clamp(y) / 1000) * (screen.height - 1))
+    x: Math.round((clamp(x) / 1000) * (screen.width - 1)) + (screen.origin?.x ?? 0),
+    y: Math.round((clamp(y) / 1000) * (screen.height - 1)) + (screen.origin?.y ?? 0)
   }
 }
 
@@ -222,6 +234,38 @@ export function realLineBreaks(text: string): string {
  */
 export function isSpreadsheetTitle(title: string | null): boolean {
   return title !== null && /google sheets|\bexcel\b|libreoffice calc|\bspreadsheet\b|\.xlsx\b|\.csv\b/i.test(title)
+}
+
+/**
+ * True when the focused window is a web browser.
+ *
+ * The one place type_into has an autocompletion to get rid of, and so the only
+ * place it may press Delete. Everywhere else that key is for deleting: a click
+ * that misses the search box in File Explorer leaves a file selected.
+ */
+export function isBrowserTitle(title: string | null): boolean {
+  if (title === null || /file explorer\s*$/i.test(title)) return false
+  // Browsers put their own name last, after the page's: "Inbox - Google Chrome".
+  // Edge writes its name with an invisible character in the middle.
+  return /(?:^mozilla firefox|[-\u2013\u2014]\s*(?:google chrome|chromium|microsoft\W*edge|mozilla firefox|brave|opera|vivaldi))\b/i.test(
+    title
+  )
+}
+
+/**
+ * Longer than this, or spread over lines, and text is pasted, not typed.
+ *
+ * Typing a blog post key by key took minutes and did not survive the trip:
+ * Google Docs turned "1. " into list items, autocorrect rewrote words, and one
+ * stray focus change sent the rest of it somewhere else. A paste lands the
+ * exact text in one keystroke. Short text is still typed, because watching a
+ * URL or a search appear is how the user follows along.
+ */
+const PASTE_THRESHOLD = 40
+
+/** Whether this text goes in with one paste rather than key by key. */
+export function isPasted(text: string): boolean {
+  return text.length > PASTE_THRESHOLD || text.includes('\n')
 }
 
 /** Endings that make a bare word a web address - and not a file name. */

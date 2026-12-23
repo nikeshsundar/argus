@@ -282,3 +282,15 @@ describe('screenDrifted', () => {
     expect(screenDrifted({ width: 0, height: 0 }, SCREEN)).toBe(false)
   })
 })
+
+describe('estimates for text that is pasted', () => {
+  it('does not charge by the letter for something that lands in one keystroke', () => {
+    const essay: AgentAction = { type: 'type', text: 'word '.repeat(400) }
+    // 2000 characters at demo pace is a minute and a half of typing. It is a paste.
+    expect(estimateMs([essay], 'demo', SCREEN)).toBeLessThan(2000)
+  })
+
+  it('counts one run in words', () => {
+    expect(describeWorkflow(flow('morning', { runs: 1 }))).toContain('run once')
+  })
+})

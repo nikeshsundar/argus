@@ -42,6 +42,8 @@ let retentionMs = minutesToMs(DEFAULT_MINUTES)
 let lastThumb: Uint8Array | null = null
 /** A slow grab must not overlap the next tick. */
 let capturing = false
+/** Goes up whenever everything is forgotten, so a grab already under way is too. */
+let generation = 0
 let shouldSkip: () => boolean = () => false
 
 /**
@@ -94,6 +96,7 @@ export function purgeMemory(): number {
   const count = frames.length
   frames = []
   lastThumb = null
+  generation++
   return count
 }
 
@@ -119,6 +122,7 @@ function limits(): { windowMs: number; maxBytes: number; maxFrames: number } {
 async function tick(): Promise<void> {
   if (capturing || shouldSkip()) return
   capturing = true
+  const mine = generation
 
   try {
     const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
@@ -146,6 +150,10 @@ async function tick(): Promise<void> {
     const source = sources.find((one) => one.display_id === String(display.id)) ?? sources[0]
     const image = source?.thumbnail
     if (!image || image.isEmpty()) return
+    // A grab takes most of half a second. Switched off or purged during it,
+    // the frame would arrive after everything had been forgotten and stay; and
+    // if the bar has opened since, what is being typed could be in the picture.
+    if (mine !== generation || !isRecording() || shouldSkip()) return
 
     const now = Date.now()
     const thumb = new Uint8Array(image.resize(THUMB).toBitmap())

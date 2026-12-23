@@ -508,7 +508,7 @@ Then just type **`new repo`** in Agent Mode. Same pointer, same overlay, same <k
 `/aimodel` lists what can answer, and you pick.
 
 - **Gemini is the default and it is free** — 20 requests a day, no card, no signup wall. Argus is usable the minute you clone it
-- Claude and GPT are one command away: `/aimodel claude sonnet`, `/aimodel 6`. Local Ollama is on the menu but not written yet
+- Claude and GPT are one command away: `/aimodel claude sonnet`, `/aimodel 6`. So is a local model: `ollama pull llama3.2-vision`, then `/aimodel ollama`, and your question and screenshot never leave the PC. `/model <id>` picks another vision model
 - **Paste a key and Argus files it by its own format** — `sk-ant-…`, `sk-…` and `AIza…` each route to the right provider, and Talk Mode switches with them. You never have to say which one it is
 - The menu marks which rows are **ready** and which **need a key** before you pick one, rather than letting you find out a request later
 - An ambiguous name is refused, not guessed. `/aimodel claude` is fine; `/aimodel flash` matches two models and says so — picking wrong is somebody's money
@@ -666,7 +666,7 @@ Brand new? `/tutorial` is the one command that works before a key is set — ele
 
 ## what is next
 
-- [ ] Ollama vision provider (it is on the menu; the implementation is not written yet)
+- [x] Ollama vision provider for Talk Mode — free, offline, no key
 - [ ] Local transcription (Whisper) — voice off the daily quota entirely
 - [ ] Plan preview & undo for Agent Mode
 - [ ] Replayable lessons — save a Teach Mode walkthrough and share it
@@ -708,8 +708,7 @@ Brand new? `/tutorial` is the one command that works before a key is set — ele
 
 Argus is MIT licensed. Fork it, rename it, ship it inside your own app. Help is welcome too:
 
-- **Ollama:** it is on the model menu but not written yet. A provider in `src/main/providers/` would let you ask about your screen with nothing leaving your PC
-- **Agent Mode on other models:** Talk Mode runs on Gemini, Claude or GPT, but Agent and Teach only run on Gemini
+- **Agent Mode on other models:** Talk Mode runs on Gemini, Claude, GPT or Ollama, but Agent and Teach only run on Gemini
 - **Settings UI:** Build a dedicated settings window instead of bar-only commands
 - **Agent improvements:** Better task decomposition, improved reliability, multi-window support
 - **Tests:** Expand test coverage for agent logic and edge cases

@@ -28,7 +28,10 @@ export function configuredKeys(): string[] {
   const env = process.env['GEMINI_API_KEY']
   // The primary key first: "/key" puts a freshly added key there precisely so
   // it is tried before the ones that already ran out.
-  return [settings.geminiApiKey, ...settings.geminiApiKeys, env ?? ''].filter(Boolean)
+  // Each once. The same key in the environment and in settings is one quota, and
+  // counting it twice put two writers on it at the same time.
+  const keys = [settings.geminiApiKey, ...settings.geminiApiKeys, env ?? ''].map((key) => key.trim())
+  return [...new Set(keys)].filter(Boolean)
 }
 
 function syncStates(): KeyState[] {

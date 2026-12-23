@@ -124,6 +124,13 @@ describe('hasWords', () => {
       expect(hasWords(text), text).toBe(true)
     }
   })
+
+  it('accepts words in every script, not only the Latin one', () => {
+    // Everything said in Tamil used to end in "Didn't catch any words".
+    for (const text of ['யூடியூப் திற', 'नोटपैड खोलो', 'افتح المتصفح', 'открой браузер', '打开浏览器', '메모장 열어']) {
+      expect(hasWords(text), text).toBe(true)
+    }
+  })
 })
 
 describe('SILENCE_PEAK', () => {

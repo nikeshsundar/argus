@@ -22,7 +22,7 @@ export function hardenWindows(): void {
     // a redirect we did not initiate - block it so a loaded page cannot be
     // steered to a remote origin that would then run with our preload.
     const blockForeign = (event: Electron.Event, url: string): void => {
-      if (!isInternalUrl(url)) event.preventDefault()
+      if (!isOwnPage(url, contents.getURL())) event.preventDefault()
     }
     contents.on('will-navigate', blockForeign)
     contents.on('will-redirect', blockForeign)
@@ -33,11 +33,14 @@ export function hardenWindows(): void {
 }
 
 /**
- * True for the only origins Argus loads from: a local file, or - in
- * development only - the Vite dev server named in ELECTRON_RENDERER_URL.
+ * True for the page a window is already on, or - in development only - the
+ * Vite dev server named in ELECTRON_RENDERER_URL.
+ *
+ * Not for any local file. Dropping a saved web page onto the bar navigates to
+ * it, and it would then run with our preload: free to start an agent run.
  */
-function isInternalUrl(url: string): boolean {
-  if (url.startsWith('file:')) return true
+function isOwnPage(url: string, current: string): boolean {
+  if (url.split('#')[0] === current.split('#')[0]) return true
   if (app.isPackaged) return false
   const dev = process.env['ELECTRON_RENDERER_URL']
   return Boolean(dev && url.startsWith(dev))

@@ -63,6 +63,14 @@ describe('SentenceStream', () => {
       'Open example.com for 3.5 GB, e.g. the first file.'
     ])
   })
+  it('speaks Japanese and Chinese as they arrive, though nothing is spaced', () => {
+    const out: string[] = []
+    const stream = new SentenceStream((sentence) => out.push(sentence))
+    stream.push('設定を開きます。次に')
+    expect(out).toEqual(['設定を開きます。'])
+    stream.end()
+    expect(heard('点击保存。然后关闭！')).toEqual(['点击保存。', '然后关闭！'])
+  })
   it('keeps a list number with its item', () => {
     expect(heard('1. Open Settings.\n2. Click Display.')).toEqual(['1. Open Settings.', '2. Click Display.'])
   })

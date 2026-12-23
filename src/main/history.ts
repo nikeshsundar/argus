@@ -1,7 +1,7 @@
 import { app } from 'electron'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import type { Thread, ThreadSummary, Turn } from '../shared/types'
+import { readJsonFile, writeJsonFile } from './jsonFile'
 
 /** Threads older than this many are dropped when a new one is saved. */
 const MAX_THREADS = 50
@@ -14,19 +14,20 @@ function historyPath(): string {
 
 function load(): Thread[] {
   if (cache) return cache
-  try {
-    cache = JSON.parse(readFileSync(historyPath(), 'utf8')) as Thread[]
-  } catch {
-    cache = [] // No history yet, or the file is unreadable.
-  }
+  const stored = readJsonFile(historyPath())
+  // Anything else in there would throw on the next question asked.
+  cache = Array.isArray(stored) ? stored.filter(isThread) : []
   return cache
+}
+
+function isThread(value: unknown): value is Thread {
+  const thread = value as Partial<Thread> | null
+  return typeof thread?.id === 'string' && Array.isArray(thread.turns)
 }
 
 function persist(threads: Thread[]): void {
   cache = threads
-  const file = historyPath()
-  mkdirSync(dirname(file), { recursive: true })
-  writeFileSync(file, JSON.stringify(threads), 'utf8')
+  writeJsonFile(historyPath(), JSON.stringify(threads))
 }
 
 /** A thread's name is just its opening question, trimmed to fit a list row. */

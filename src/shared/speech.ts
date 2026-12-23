@@ -125,9 +125,13 @@ const ABBREVIATION = /(?:^|\s)(?:e\.g|i\.e|etc|mr|mrs|ms|dr|vs|no|st)\.$/i
  * A full stop only counts with a space after it: "example.com", "3.5" and a
  * file name are all mid-word, and mid-stream the next character may simply not
  * have arrived yet. "1." opens a list item rather than ending a sentence.
+ *
+ * The full stops of Chinese, Japanese and Hindi end one by themselves. The
+ * first two put no space after it, so waiting for one meant silence until the
+ * whole answer was in.
  */
 function sentenceEnd(text: string): number {
-  const pattern = /[.!?。！？।]+["')\]]*(?=\s)|\n+/gu
+  const pattern = /[.!?]+["')\]]*(?=\s)|[。！？।]+["')\]」』]*|\n+/gu
   for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
     const end = match.index + match[0].length
     const before = text.slice(0, end).trimEnd()

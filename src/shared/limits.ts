@@ -1,5 +1,5 @@
 import type { AgentAction } from './agent'
-import { riskOf } from './safety'
+import { COMMITTING_NAME, riskOf } from './safety'
 
 /**
  * Limits: what the agent may ever do, decided before it starts.
@@ -119,7 +119,13 @@ function titleWords(app: string): string[] {
 /** True when a window title belongs to one of the allowed apps. */
 export function titleAllowed(title: string, apps: string[]): boolean {
   const lower = norm(title)
-  return apps.some((app) => titleWords(app).some((word) => lower.includes(word)))
+  return apps.some((app) => titleWords(app).some((word) => hasWord(lower, word)))
+}
+
+/** Whole words only: "word" is not in "Password", nor "edge" in "Knowledge". */
+function hasWord(text: string, word: string): boolean {
+  const literal = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`(?<![\\p{L}\\p{N}])${literal}(?![\\p{L}\\p{N}])`, 'u').test(text)
 }
 
 /** True when a program name is one of the allowed apps. */
@@ -136,7 +142,7 @@ export function hostOf(text: string): string | null {
   if (/\s/.test(trimmed)) return null
   const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)
     ? trimmed
-    : /^[a-z0-9-]+(\.[a-z0-9-]+)+(\/|$)/i.test(trimmed)
+    : /^[^\s/@:?#]+(\.[^\s/@:?#]+)+(:\d+)?([/?#]|$)/.test(trimmed)
       ? `https://${trimmed}`
       : null
   if (!withScheme) return null
@@ -145,6 +151,26 @@ export function hostOf(text: string): string | null {
   } catch {
     return null
   }
+}
+
+/** Endings no browser treats as a site. */
+const FILE_ENDING = /\.(?:pdf|docx?|xlsx?|pptx?|txt|csv|png|jpe?g|gif|webp|mp[34]|wav|exe|msi|js|ts|json|html?)$/i
+
+/**
+ * The site that typed text would open, or null when it is not an address.
+ *
+ * Stricter than `hostOf`, which reads the user's own list of sites. This reads
+ * whatever is being put into a box, and "12.50" is a price and "report.pdf" a
+ * file: both parse as hosts, and both were blocked as sites off the list.
+ */
+export function typedHost(text: string): string | null {
+  const trimmed = text.trim()
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) return hostOf(trimmed)
+  const name = trimmed.split(/[/:?#]/)[0]!
+  if (FILE_ENDING.test(name)) return null
+  const ending = name.slice(name.lastIndexOf('.') + 1)
+  if (!/\p{L}/u.test(ending) && !/^\d{1,3}(\.\d{1,3}){3}$/.test(name)) return null
+  return hostOf(trimmed)
 }
 
 /** True when `host` is one of the allowed sites or a subdomain of one. */
@@ -209,9 +235,14 @@ export function checkLimits(
 
   // ---- sites ----------------------------------------------------------
   if (limits.sites.length > 0) {
-    const address =
-      action.type === 'openUrl' ? action.url : action.type === 'typeInto' ? action.text : null
-    const host = address ? hostOf(address) : null
+    // Typed on its own as well as into a box: a click on the address bar, the
+    // address, then Enter gets to a page just as surely as one step does.
+    const host =
+      action.type === 'openUrl'
+        ? hostOf(action.url)
+        : action.type === 'typeInto' || action.type === 'type'
+          ? typedHost(action.text)
+          : null
     if (host && !siteAllowed(host, limits.sites)) {
       return `${host} is not one of your allowed sites (${limits.sites.join(', ')})`
     }
@@ -226,7 +257,13 @@ export function checkLimits(
     // Typing text is never itself a forbidden act - the click that sends or
     // deletes it is. Judging the words someone typed would block writing an
     // email that merely mentions payment.
-    const described = action.type === 'type' ? '' : [purpose, riskOf(action) ?? ''].join(' ')
+    //
+    // The name Windows gives the button counts as well as the model's account of
+    // it. "Confirm the change" on a button called Delete was only asked about,
+    // when deleting had been switched off.
+    const pressed = action.type === 'click' ? (action.presses ?? '') : ''
+    const button = COMMITTING_NAME.test(pressed) || /^(?:download|save as)\b/i.test(pressed) ? pressed : ''
+    const described = action.type === 'type' ? '' : [purpose, riskOf(action) ?? '', button].join(' ')
 
     for (const kind of limits.never) {
       if (described && FORBIDDEN_WORDS[kind].test(described)) {
@@ -343,6 +380,32 @@ function list(text: string): string[] {
     .filter(Boolean)
 }
 
+/** App names of more than one word that people write without commas. */
+const LONG_NAMES = [...new Set([...Object.keys(APP_ALIASES), ...Object.values(APP_ALIASES).flat()])]
+  .filter((name) => name.includes(' '))
+  .sort((a, b) => b.length - a.length)
+
+/**
+ * Splits a list of apps, keeping names of several words whole.
+ *
+ * Split on every space, "google docs" became "google" and "docs" - and the
+ * first of those is in the title of every Chrome window there is, so the limit
+ * let everything through while reading back as if it had worked.
+ */
+function appList(text: string): string[] {
+  if (text.includes(',')) return text.split(',').map((one) => one.trim()).filter(Boolean)
+  const apps: string[] = []
+  let rest = text
+  while ((rest = rest.trim())) {
+    const long = LONG_NAMES.find((name) => norm(rest) === name || norm(rest).startsWith(`${name} `))
+    const words = rest.split(/\s+/)
+    const taken = long ? long.split(' ').length : 1
+    apps.push(words.slice(0, taken).join(' '))
+    rest = words.slice(taken).join(' ')
+  }
+  return apps
+}
+
 /**
  * Reads "/limits ..." against the current limits.
  *
@@ -374,7 +437,7 @@ export function parseLimitsCommand(input: string, current: Limits): LimitsComman
     case 'app':
     case 'apps': {
       if (!value) return { kind: 'bad', message: 'Which apps? e.g. "/limits apps chrome, gmail".' }
-      const apps = clearing ? [] : list(value.replace(/\b(vs) (code)\b/gi, '$1$2'))
+      const apps = clearing ? [] : appList(value.replace(/\b(vs) (code)\b/gi, '$1$2'))
       const limits = { ...current, apps }
       return {
         kind: 'set',
