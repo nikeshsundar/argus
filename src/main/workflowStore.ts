@@ -1,8 +1,8 @@
 import { app } from 'electron'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 
 import { normaliseName, type Workflow } from '../shared/workflow'
+import { dropDamagedCopy, readSaved, writeSaved } from './safeFile'
 
 /**
  * Saved workflows live in their own file rather than in settings.json.
@@ -54,22 +54,17 @@ function heal(flow: Workflow): Workflow {
 
 export function listWorkflows(): Workflow[] {
   if (cache) return cache
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(workflowPath(), 'utf8'))
-    cache = Array.isArray(parsed) ? parsed.filter(isWorkflow).map(heal) : []
-  } catch {
-    // No file yet, or an unreadable one. An empty list is the right answer to
-    // both: nothing has been saved that we can offer to replay.
-    cache = []
-  }
+  // No file yet, or an unreadable one, is an empty list either way: there is
+  // nothing saved that we can offer to replay.
+  const saved = readSaved(workflowPath())
+  cache =
+    saved.state === 'ok' && Array.isArray(saved.value) ? saved.value.filter(isWorkflow).map(heal) : []
   return cache
 }
 
 function persist(list: Workflow[]): void {
   cache = list
-  const file = workflowPath()
-  mkdirSync(dirname(file), { recursive: true })
-  writeFileSync(file, JSON.stringify(list, null, 2), 'utf8')
+  writeSaved(workflowPath(), JSON.stringify(list, null, 2))
 }
 
 /** Saves under this name, replacing any existing workflow that has it. */
@@ -93,6 +88,7 @@ export function deleteWorkflow(name: string): boolean {
 export function clearWorkflows(): number {
   const count = listWorkflows().length
   persist([])
+  dropDamagedCopy(workflowPath())
   return count
 }
 

@@ -1,6 +1,5 @@
 import { app, safeStorage } from 'electron'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 
 import type { CursorPace } from '../shared/cursorPath'
 import { DEFAULT_APPROVAL_MODE, type ApprovalMode } from '../shared/safety'
@@ -16,6 +15,7 @@ import {
   type VoiceMode
 } from '../shared/speech'
 import type { ProviderName } from '../shared/types'
+import { damagedCopy, readSaved, writeSaved } from './safeFile'
 
 export type { ProviderName }
 
@@ -169,11 +169,31 @@ function decryptSecret(value: unknown): string {
 /** Defaults we have shipped before, so an old one can be upgraded in place. */
 const SUPERSEDED_HOTKEYS = ['Control+Space', 'Control+Shift+Space', 'Super+`']
 
+/** Where the damaged settings were kept, if this start found them damaged. */
+let damagedAt: string | null = null
+
+/** Set when the settings could not be read, so the user can be told. */
+export function damagedSettings(): string | null {
+  loadSettings()
+  return damagedAt
+}
+
 export function loadSettings(): Settings {
   if (cache) return cache
+  const saved = readSaved(settingsPath())
+  if (saved.state === 'damaged') {
+    // What the user had chosen is unknown, and may have been stricter than the
+    // default. Asking too often is the mistake that can be put right.
+    damagedAt = damagedCopy(settingsPath())
+    cache = { ...DEFAULTS, approvalMode: 'every' }
+    return cache
+  }
+  if (saved.state === 'missing') {
+    cache = { ...DEFAULTS }
+    return cache
+  }
   try {
-    const raw = readFileSync(settingsPath(), 'utf8')
-    const stored = { ...DEFAULTS, ...(JSON.parse(raw) as Partial<Settings>) }
+    const stored = { ...DEFAULTS, ...(saved.value as Partial<Settings>) }
     // Move users off a previous default rather than stranding them on it.
     if (SUPERSEDED_HOTKEYS.includes(stored.hotkey)) stored.hotkey = DEFAULTS.hotkey
     if (!Array.isArray(stored.geminiApiKeys)) stored.geminiApiKeys = []
@@ -196,8 +216,8 @@ export function loadSettings(): Settings {
     stored.geminiApiKeys = stored.geminiApiKeys.map(decryptSecret).filter(Boolean)
     cache = healModelNames(stored)
   } catch {
-    // No settings file yet (first run), or it is unreadable/corrupt - fall back
-    // to defaults rather than failing to start.
+    // Readable, but holding something no version of Argus wrote - fall back to
+    // defaults rather than failing to start.
     cache = { ...DEFAULTS }
   }
   return cache
@@ -234,8 +254,6 @@ function healModelNames(settings: Settings): Settings {
 export function updateSettings(patch: Partial<Settings>): Settings {
   const next = { ...loadSettings(), ...patch }
   cache = next // in memory the keys stay plain text; only the disk copy is wrapped
-  const file = settingsPath()
-  mkdirSync(dirname(file), { recursive: true })
   const onDisk = {
     ...next,
     geminiApiKey: encryptSecret(next.geminiApiKey),
@@ -243,7 +261,7 @@ export function updateSettings(patch: Partial<Settings>): Settings {
     openaiApiKey: encryptSecret(next.openaiApiKey),
     geminiApiKeys: next.geminiApiKeys.map(encryptSecret)
   }
-  writeFileSync(file, JSON.stringify(onDisk, null, 2), 'utf8')
+  writeSaved(settingsPath(), JSON.stringify(onDisk, null, 2))
   return next
 }
 
