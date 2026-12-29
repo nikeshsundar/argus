@@ -44,6 +44,13 @@ describe('riskOf', () => {
     expect(riskOf({ type: 'keys', keys: ['enter'], purpose: 'Start a new line' })).toBeNull()
   })
 
+  it('treats Return as Enter, since both press the same key', () => {
+    expect(riskOf({ type: 'keys', keys: ['return'] })).toBeTruthy()
+    expect(riskOf({ type: 'keys', keys: ['control', 'return'], purpose: 'Finish the email' })).toBeTruthy()
+    expect(riskOf({ type: 'keys', keys: ['Ctrl', 'Return'] })).toBeTruthy()
+    expect(riskOf({ type: 'keys', keys: ['return'], purpose: 'Start a new line' })).toBeNull()
+  })
+
   it('asks before opening tools that can change the system', () => {
     expect(riskOf({ type: 'launch', name: 'PowerShell' })).toBeTruthy()
     expect(riskOf({ type: 'launch', name: 'Registry Editor' })).toBeTruthy()
