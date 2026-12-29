@@ -16,6 +16,7 @@ import type {
   TeachStepEvent,
   TodoItem
 } from '../shared/types'
+import { physicalOrigin } from './controlReader'
 import { setOverlayInteractiveState } from './overlayState'
 import { agentIsActing } from './userPresence'
 
@@ -31,6 +32,8 @@ let overlayKind: OverlayKind = 'agent'
  */
 let origin = { x: 0, y: 0 }
 let scaleFactor = 1
+/** The same corner in physical pixels, which is what the pointer comes in. */
+let corner = { x: 0, y: 0 }
 
 /**
  * A transparent, click-through frame drawn over the active display while the
@@ -106,6 +109,7 @@ export function showOverlay(kind: OverlayKind = 'agent', displayId?: number): vo
     screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
   origin = { x: display.bounds.x, y: display.bounds.y }
   scaleFactor = display.scaleFactor
+  corner = physicalOrigin(display.id)
   overlay.setBounds(display.bounds)
   if (overlayReady) {
     // Between two parts of one task it goes for an instant. That is not an
@@ -305,8 +309,8 @@ export function updateOverlay(event: AgentStepEvent): void {
 export function reportCursor(x: number, y: number, phase: AgentCursorEvent['phase']): void {
   if (!overlayReady || !win || win.isDestroyed() || !win.isVisible()) return
   win.webContents.send('argus:agent-cursor', {
-    x: x / scaleFactor - origin.x,
-    y: y / scaleFactor - origin.y,
+    x: (x - corner.x) / scaleFactor,
+    y: (y - corner.y) / scaleFactor,
     phase
   } satisfies AgentCursorEvent)
 }

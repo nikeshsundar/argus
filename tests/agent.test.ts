@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { describeAction, MAX_BATCH, planBatch, toScreenPoint } from '../src/shared/agent'
+import { describeAction, MAX_BATCH, planBatch, toDesktopPoint, toScreenPoint } from '../src/shared/agent'
 
 const SCREEN = { width: 1920, height: 1080 }
+
+describe('toDesktopPoint', () => {
+  it('lands on the display the picture was taken of', () => {
+    expect(toDesktopPoint(500, 500, { ...SCREEN, origin: { x: 1920, y: 0 } })).toEqual({ x: 2880, y: 540 })
+    // A display to the left of the main one starts at a negative number.
+    expect(toDesktopPoint(0, 0, { ...SCREEN, origin: { x: -1920, y: 200 } })).toEqual({ x: -1920, y: 200 })
+    expect(toDesktopPoint(500, 500, { ...SCREEN, origin: { x: 0, y: 0 } })).toEqual({ x: 960, y: 540 })
+  })
+})
 
 describe('toScreenPoint', () => {
   it('maps the normalised centre to the middle of the screen', () => {

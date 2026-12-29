@@ -1,6 +1,6 @@
 import { Key, keyboard } from '@nut-tree-fork/nut-js'
 import { clipboard, shell } from 'electron'
-import { isSpreadsheetTitle, toScreenPoint, type AgentAction, type ScreenSize } from '../shared/agent'
+import { isSpreadsheetTitle, toDesktopPoint, type AgentAction, type ScreenArea } from '../shared/agent'
 import { activeWindowTitle } from './activeWindow'
 import { externalUrlBlockReason } from '../shared/urlSafety'
 import { launchApp } from './appIndex'
@@ -98,7 +98,7 @@ async function enterText(text: string, pace: keyof typeof PACES): Promise<string
  */
 export async function executeAction(
   action: AgentAction,
-  screen: ScreenSize,
+  screen: ScreenArea,
   signal?: AbortSignal
 ): Promise<string> {
   const pace = loadSettings().cursorPace
@@ -131,12 +131,12 @@ export async function executeAction(
     }
 
     case 'move': {
-      await glideTo(toScreenPoint(action.x, action.y, screen), pace, signal)
+      await glideTo(toDesktopPoint(action.x, action.y, screen), pace, signal)
       return 'ok'
     }
 
     case 'click': {
-      await glideTo(toScreenPoint(action.x, action.y, screen), pace, signal)
+      await glideTo(toDesktopPoint(action.x, action.y, screen), pace, signal)
       // A stop mid-glide must not land a click somewhere the model never chose.
       if (signal?.aborted) return 'cancelled'
 
@@ -148,7 +148,7 @@ export async function executeAction(
       return await enterText(action.text, pace)
 
     case 'typeInto': {
-      await glideTo(toScreenPoint(action.x, action.y, screen), pace, signal)
+      await glideTo(toDesktopPoint(action.x, action.y, screen), pace, signal)
       if (signal?.aborted) return 'cancelled'
 
       await clickHere('left')
