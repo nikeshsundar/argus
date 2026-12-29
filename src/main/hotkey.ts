@@ -53,6 +53,15 @@ let strategy: Strategy = null
 let hookHandler: (() => void) | null = null
 let hookCombo: Combo | null = null
 let hookStarted = false
+/** Everyone who wants to know about Escape. */
+const escapeHandlers = new Set<() => void>()
+/** Until when the next Escape is taken to be Argus's own. 0 when none is due. */
+let ownEscapeUntil = 0
+/**
+ * How long a sent Escape may take to come back through the hook. Short: if it
+ * never does, a real Escape - the emergency stop - must not be missed instead.
+ */
+const OWN_ESCAPE_MS = 500
 let lastFired = 0
 
 const held = { meta: false, ctrl: false, alt: false, shift: false }
@@ -107,6 +116,8 @@ export function parseAccelerator(accelerator: string): Combo | null {
 }
 
 function onKeydown(event: { keycode: number }): void {
+  if (event.keycode === UiohookKey.Escape) onEscape()
+
   for (const [name, codes] of Object.entries(MODIFIER_KEYS)) {
     if ((codes as readonly number[]).includes(event.keycode)) {
       held[name as keyof typeof held] = true
@@ -138,6 +149,23 @@ function onKeyup(event: { keycode: number }): void {
       return
     }
   }
+}
+
+function onEscape(): void {
+  const own = Date.now() < ownEscapeUntil
+  ownEscapeUntil = 0
+  if (own) return
+  for (const handler of [...escapeHandlers]) handler()
+}
+
+/**
+ * Call just before Argus presses Escape itself.
+ *
+ * The hook cannot tell a sent key from a pressed one, so an agent closing a
+ * popup would stop its own run. Only the next Escape is let past.
+ */
+export function expectOwnEscape(): void {
+  ownEscapeUntil = Date.now() + OWN_ESCAPE_MS
 }
 
 function startHook(): void {
@@ -195,16 +223,17 @@ export function unregisterHotkey(): void {
 }
 
 /**
- * Calls `handler` whenever Escape is pressed anywhere, regardless of focus.
+ * Calls `handler` whenever the user presses Escape, regardless of focus.
  * Agent Mode uses this as its panic button. Returns an unsubscribe function.
  */
 export function watchEscape(handler: () => void): () => void {
-  const listener = (event: { keycode: number }): void => {
-    if (event.keycode === UiohookKey.Escape) handler()
-  }
+  // Wrapped, so the same function watching twice is two watchers.
+  const watcher = (): void => handler()
   startHook()
-  uIOhook.on('keydown', listener)
-  return () => uIOhook.off('keydown', listener)
+  escapeHandlers.add(watcher)
+  return () => {
+    escapeHandlers.delete(watcher)
+  }
 }
 
 /**
