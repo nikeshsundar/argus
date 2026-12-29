@@ -1,4 +1,5 @@
 import type { AgentAction } from './agent'
+import { keySet } from './keyCombo'
 import { riskOf } from './safety'
 
 /**
@@ -164,13 +165,6 @@ function actsOnWindow(action: AgentAction): boolean {
     action.type === 'keys' ||
     action.type === 'scroll'
   )
-}
-
-function keySet(keys: string[]): string {
-  return keys
-    .map((key) => key.trim().toLowerCase().replace(/^ctrl$/, 'control'))
-    .sort()
-    .join('+')
 }
 
 function sortedCombo(combo: string): string {

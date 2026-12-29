@@ -96,6 +96,11 @@ describe('forbidden actions', () => {
     expect(checkLimits({ type: 'keys', keys: ['control', 'enter'] }, noDelete, inWindow(null))).toBeTruthy()
   })
 
+  it('blocks the send shortcut when Enter is called Return', () => {
+    const send: AgentAction = { type: 'keys', keys: ['ctrl', 'return'], purpose: 'Finish the email' }
+    expect(checkLimits(send, noDelete, inWindow(null))).toMatch(/Sending/)
+  })
+
   it('lets the agent write about a forbidden thing, just not do it', () => {
     const writing: AgentAction = { type: 'type', text: 'Please send the payment and delete the old file.' }
     expect(checkLimits(writing, noDelete, inWindow(null))).toBeNull()

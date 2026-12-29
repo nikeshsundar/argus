@@ -1,4 +1,5 @@
 import type { AgentAction } from './agent'
+import { keySet } from './keyCombo'
 import { externalUrlBlockReason } from './urlSafety'
 
 /**
@@ -175,13 +176,6 @@ const RISKY_KEYS: string[][] = [
 
 /** URLs that take money or credentials. */
 const RISKY_URL = /(checkout|\/pay|payment|billing|transfer|\/buy|purchase|password|signin|login)/i
-
-function keySet(keys: string[]): string {
-  return keys
-    .map((key) => key.trim().toLowerCase().replace(/^ctrl$/, 'control'))
-    .sort()
-    .join('+')
-}
 
 const RISKY_KEY_SETS = new Set(RISKY_KEYS.map(keySet))
 
