@@ -5,6 +5,7 @@ import { activeWindowTitle } from './activeWindow'
 import { externalUrlBlockReason } from '../shared/urlSafety'
 import { launchApp } from './appIndex'
 import { PACES } from '../shared/cursorPath'
+import { expectOwnEscape } from './hotkey'
 import { clickHere, glideTo, markTyping, scrollHere } from './cursor'
 import { loadSettings } from './settingsStore'
 
@@ -40,7 +41,9 @@ const KEY_MAP: Record<string, Key> = {
 
 function resolveKey(name: string): Key | null {
   const lower = name.trim().toLowerCase()
-  if (KEY_MAP[lower]) return KEY_MAP[lower]
+  // Not a truth test: nut-js numbers its keys from zero, and zero is Escape.
+  const named = KEY_MAP[lower]
+  if (named !== undefined) return named
 
   if (/^f([1-9]|1[0-2])$/.test(lower)) {
     return Key[lower.toUpperCase() as keyof typeof Key] as Key
@@ -197,6 +200,7 @@ export async function executeAction(
         if (key === null) throw new Error(`Unknown key "${name}"`)
         return key
       })
+      if (keys.includes(Key.Escape)) expectOwnEscape()
       await keyboard.pressKey(...keys)
       await keyboard.releaseKey(...keys)
       return 'ok'
