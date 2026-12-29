@@ -48,6 +48,19 @@ describe('app limits', () => {
     expect(checkLimits(click('Click Send'), onlyGmail, inWindow('YouTube - Google Chrome'))).toBeTruthy()
   })
 
+  it('matches whole words, so "word" is not "Password"', () => {
+    const onlyWord = limits({ apps: ['word'] })
+    expect(checkLimits(click('Click Bold'), onlyWord, inWindow('Letter.docx - Word'))).toBeNull()
+    expect(checkLimits(click('Click Show'), onlyWord, inWindow('Password Manager - Settings'))).toBeTruthy()
+    expect(checkLimits({ type: 'launch', name: 'Microsoft Word' }, onlyWord, inWindow(null))).toBeNull()
+    expect(checkLimits({ type: 'launch', name: 'WordPad' }, onlyWord, inWindow(null))).toBeTruthy()
+  })
+
+  it('knows an app by its other names when launching it', () => {
+    expect(checkLimits({ type: 'launch', name: 'vscode' }, limits({ apps: ['code'] }), inWindow(null))).toBeNull()
+    expect(checkLimits({ type: 'launch', name: 'Chrome' }, limits({ apps: ['google chrome'] }), inWindow(null))).toBeNull()
+  })
+
   it('does not guess when the window title cannot be read', () => {
     expect(checkLimits(click('Click Compose'), onlyChrome, inWindow(null))).toBeNull()
   })
@@ -120,7 +133,15 @@ describe('parseLimitsCommand', () => {
 
   it('sets and clears each kind', () => {
     const apps = parseLimitsCommand('/limits apps chrome, vs code', NO_LIMITS)
-    expect(apps.kind === 'set' && apps.limits.apps).toEqual(['chrome', 'vscode'])
+    expect(apps.kind === 'set' && apps.limits.apps).toEqual(['chrome', 'vs code'])
+
+    const spaced = parseLimitsCommand('/limits apps google docs, file explorer', NO_LIMITS)
+    expect(spaced.kind === 'set' && spaced.limits.apps).toEqual(['google docs', 'file explorer'])
+    const one = parseLimitsCommand('/limits apps google docs', NO_LIMITS)
+    expect(one.kind === 'set' && one.limits.apps).toEqual(['google docs'])
+    // No commas, but each word is an app of its own.
+    const two = parseLimitsCommand('/limits apps chrome gmail', NO_LIMITS)
+    expect(two.kind === 'set' && two.limits.apps).toEqual(['chrome', 'gmail'])
 
     const sites = parseLimitsCommand('/limits sites https://www.gmail.com docs.google.com', NO_LIMITS)
     expect(sites.kind === 'set' && sites.limits.sites).toEqual(['gmail.com', 'docs.google.com'])
