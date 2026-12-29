@@ -213,7 +213,7 @@ Type `/help` in the bar for everything else, or read the **[full feature guide](
 Once it runs, you can build a one-click `.exe` for yourself and never touch the terminal again:
 
 ```powershell
-npm run package   # outputs dist/Argus-<version>-Setup.exe
+npm run package   # outputs release/Argus-<version>-Setup.exe
 ```
 
 Windows will say **"Windows protected your PC"** — the installer is not code-signed, because a certificate costs a few hundred dollars a year that a free project does not have. Click **More info → Run anyway**.
