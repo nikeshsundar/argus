@@ -124,7 +124,7 @@ import {
   parseMemoryCommand,
   selectFrames
 } from '../shared/recall'
-import { isProviderConfigured, loadSettings, updateSettings, type ProviderName } from './settingsStore'
+import { damagedSettings, isProviderConfigured, loadSettings, updateSettings, type ProviderName } from './settingsStore'
 import { hardenWindows } from './harden'
 import { createTray, refreshTrayMenu } from './tray'
 
@@ -1681,7 +1681,13 @@ if (!app.requestSingleInstanceLock()) {
 
     // Show the bar once on first run, otherwise a tray-only app looks like it
     // never started. Also the only place the active hotkey gets announced.
-    if (!isProviderConfigured()) {
+    const damaged = damagedSettings()
+    if (damaged) {
+      void openRequestBar(
+        `Your settings file was damaged, so Argus started with fresh ones. The old file is kept at ${damaged}\n` +
+          'Until you change it with /safety, Agent Mode asks before every step. Set your /limits again, and add your key: /key <your-key>'
+      )
+    } else if (!isProviderConfigured()) {
       void openRequestBar(
         // "/tutorial" comes first deliberately: it is the one thing that works
         // before a key exists, so it is the only useful answer to "what is
