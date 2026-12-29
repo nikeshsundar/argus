@@ -117,17 +117,27 @@ function titleWords(app: string): string[] {
   return [key, ...(APP_ALIASES[key] ?? [])]
 }
 
+/**
+ * True when `text` contains `phrase` as whole words.
+ *
+ * Plain substrings let "word" through on "Password Manager".
+ */
+function hasWords(text: string, phrase: string): boolean {
+  const literal = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`(?<![\\p{L}\\p{N}])${literal}(?![\\p{L}\\p{N}])`, 'u').test(text)
+}
+
 /** True when a window title belongs to one of the allowed apps. */
 export function titleAllowed(title: string, apps: string[]): boolean {
   const lower = norm(title)
-  return apps.some((app) => titleWords(app).some((word) => lower.includes(word)))
+  return apps.some((app) => titleWords(app).some((word) => hasWords(lower, word)))
 }
 
 /** True when a program name is one of the allowed apps. */
 export function appAllowed(name: string, apps: string[]): boolean {
-  const lower = norm(name)
+  const launched = titleWords(name)
   return apps.some((app) =>
-    titleWords(app).some((word) => lower.includes(word) || word.includes(lower))
+    titleWords(app).some((word) => launched.some((one) => hasWords(one, word) || hasWords(word, one)))
   )
 }
 
@@ -338,6 +348,20 @@ function list(text: string): string[] {
 }
 
 /**
+ * App names, which can have spaces in them: "google docs, file explorer".
+ *
+ * Splitting those on spaces allowed anything with "google" in its title. Only
+ * when there are no commas, and every word is an app Argus knows by itself, is
+ * "chrome gmail" read as two.
+ */
+function appList(text: string): string[] {
+  const names = text.split(',').map(norm).filter(Boolean)
+  if (text.includes(',') || APP_ALIASES[norm(text)]) return names
+  const words = list(norm(text))
+  return words.every((word) => APP_ALIASES[word]) ? words : names
+}
+
+/**
  * Reads "/limits ..." against the current limits.
  *
  * Returns the whole new set rather than a patch, so the caller saves exactly
@@ -368,7 +392,7 @@ export function parseLimitsCommand(input: string, current: Limits): LimitsComman
     case 'app':
     case 'apps': {
       if (!value) return { kind: 'bad', message: 'Which apps? e.g. "/limits apps chrome, gmail".' }
-      const apps = clearing ? [] : list(value.replace(/\b(vs) (code)\b/gi, '$1$2'))
+      const apps = clearing ? [] : appList(value)
       const limits = { ...current, apps }
       return {
         kind: 'set',
