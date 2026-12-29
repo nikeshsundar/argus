@@ -1,9 +1,9 @@
-import { screen } from 'electron'
+import { screen, type Display } from 'electron'
 import { describeAction, type AgentAction, type ScreenSize } from '../shared/agent'
 import type { AgentStepEvent } from '../shared/types'
 import { REPLAY_SETTLE_MS, type Workflow } from '../shared/workflow'
 import { aimAction, lookTwice } from '../shared/controls'
-import { readControlsHere, warmControlReader } from './controlReader'
+import { physicalOrigin, readControlsOn, warmControlReader } from './controlReader'
 import { watchEscape } from './hotkey'
 import { executeAction } from './inputSim'
 import { gateAction } from './approval'
@@ -35,6 +35,10 @@ export interface ReplayOptions {
  */
 export function activeScreenSize(): ScreenSize {
   const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+  return sizeOf(display)
+}
+
+function sizeOf(display: Display): ScreenSize {
   return {
     width: Math.round(display.size.width * display.scaleFactor),
     height: Math.round(display.size.height * display.scaleFactor)
@@ -56,12 +60,16 @@ export function activeScreenSize(): ScreenSize {
 const WAKE_MS = 450
 
 /** The same step, moved onto the control it was recorded for if that is found. */
-async function aimAgain(recorded: AgentAction, size: ScreenSize): Promise<AgentAction> {
+async function aimAgain(
+  recorded: AgentAction,
+  size: ScreenSize,
+  displayId: number
+): Promise<AgentAction> {
   const aimed = await lookTwice(
-    await readControlsHere(),
+    await readControlsOn(displayId),
     async () => {
       await new Promise((resolve) => setTimeout(resolve, WAKE_MS))
-      return readControlsHere()
+      return readControlsOn(displayId)
     },
     (controls) => {
       const found = aimAction(recorded, controls, size, { anywhere: true })
@@ -76,7 +84,10 @@ export async function replayWorkflow({
   signal,
   onStep
 }: ReplayOptions): Promise<ReplayResult> {
-  const size = activeScreenSize()
+  // One display for the whole run, wherever the user's pointer goes meanwhile.
+  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+  const size = sizeOf(display)
+  const area = { ...size, origin: physicalOrigin(display.id) }
   const total = workflow.actions.length
 
   let stoppedByUser = false
@@ -116,7 +127,7 @@ export async function replayWorkflow({
       // window that has moved since is followed instead of clicked where it was.
       const action =
         'target' in recorded && recorded.target
-          ? await aimAgain(recorded, size)
+          ? await aimAgain(recorded, size, display.id)
           : recorded
 
       const event: AgentStepEvent = {
@@ -146,7 +157,7 @@ export async function replayWorkflow({
       }
 
       try {
-        await asAgent(() => executeAction(action, size, control.signal))
+        await asAgent(() => executeAction(action, area, control.signal))
       } catch (error) {
         // A live agent would be told what went wrong and try something else.
         // A replay has nobody to tell, so carrying on would mean typing the

@@ -214,8 +214,7 @@ export function readScene(timeoutMs = READ_TIMEOUT_MS): (displayId: number) => P
   }
 }
 
-/** The same, for a replay, which takes no screenshot. */
-export async function readControlsHere(timeoutMs = READ_TIMEOUT_MS): Promise<Control[]> {
-  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
-  return onDisplay(await readRaw(timeoutMs), display.id)
+/** The same, for a replay, which takes no screenshot but knows its display. */
+export async function readControlsOn(displayId: number, timeoutMs = READ_TIMEOUT_MS): Promise<Control[]> {
+  return onDisplay(await readRaw(timeoutMs), displayId)
 }

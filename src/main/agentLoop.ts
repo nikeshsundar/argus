@@ -6,7 +6,7 @@ import { steerForModel } from '../shared/steer'
 import type { PreparedBlock } from '../shared/sop'
 import type { AgentStepEvent } from '../shared/types'
 import { loadAppIndex } from './appIndex'
-import { readControls, warmControlReader } from './controlReader'
+import { physicalOrigin, readControls, warmControlReader } from './controlReader'
 import { watchEscape } from './hotkey'
 import { executeAction } from './inputSim'
 import { gateAction } from './approval'
@@ -476,7 +476,8 @@ async function perform(
       action,
       {
         width: capture.info.width,
-        height: capture.info.height
+        height: capture.info.height,
+        origin: physicalOrigin(capture.info.displayId)
       },
       signal
     )

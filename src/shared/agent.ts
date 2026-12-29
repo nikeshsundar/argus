@@ -27,7 +27,7 @@ export interface Aim {
  *
  * Coordinates are normalised to a 0-1000 grid in both axes, independent of the
  * user's resolution - the same convention Gemini uses for pointing. They are
- * converted to physical pixels by `toScreenPoint` at execution time.
+ * converted to physical pixels by `toDesktopPoint` at execution time.
  */
 export type AgentAction = AgentActionKind & {
   /** Which item of the run's to-do list this action is for (1-based). */
@@ -151,7 +151,18 @@ export interface ScreenSize {
   height: number
 }
 
-/** Maps a normalised 0-1000 coordinate onto a physical screen pixel. */
+/** A display and where its top-left is on the desktop, in physical pixels. */
+export interface ScreenArea extends ScreenSize {
+  origin: { x: number; y: number }
+}
+
+/** The same, on the desktop the display is part of - which is where clicks go. */
+export function toDesktopPoint(x: number, y: number, screen: ScreenArea): { x: number; y: number } {
+  const point = toScreenPoint(x, y, screen)
+  return { x: point.x + screen.origin.x, y: point.y + screen.origin.y }
+}
+
+/** Maps a normalised 0-1000 coordinate onto a pixel of the display itself. */
 export function toScreenPoint(
   x: number,
   y: number,
